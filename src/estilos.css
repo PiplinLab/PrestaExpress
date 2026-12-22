@@ -1,0 +1,42 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/schibsted-grotesk';
+
+@theme {
+  --font-sans: 'Schibsted Grotesk Variable', system-ui, sans-serif;
+  --color-tinta: #10272d;
+  --color-suave: #546a70;
+  --color-linea: #d8e0e1;
+  --color-fondo: #f2f5f5;
+  --color-marca: #0d3b44;
+  --color-marca-2: #14606d;
+  --color-sol: #f2b33d;
+  --color-bien: #17694a;
+  --color-bien-fondo: #dff1e8;
+  --color-ojo: #825200;
+  --color-ojo-fondo: #fdf0d3;
+  --color-mal: #a32a20;
+  --color-mal-fondo: #fbe4e1;
+}
+
+@layer base {
+  html { background: var(--color-fondo); color: var(--color-tinta); }
+  body { -webkit-font-smoothing: antialiased; }
+  button:not(:disabled), select { cursor: pointer; }
+  :focus-visible { outline: 3px solid var(--color-sol); outline-offset: 2px; }
+}
+
+@utility boton {
+  @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 font-semibold whitespace-nowrap transition-colors disabled:opacity-45;
+}
+@utility boton-principal {
+  @apply boton bg-marca text-white hover:not-disabled:bg-marca-2;
+}
+@utility boton-borde {
+  @apply boton border border-linea bg-white hover:not-disabled:bg-fondo;
+}
+@utility campo {
+  @apply min-h-11 w-full rounded-lg border border-[#9db0b4] bg-white px-3 text-base;
+}
+@utility panel {
+  @apply rounded-xl border border-linea bg-white;
+}

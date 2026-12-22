@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+.wrangler/
+
+# Los archivos del negocio tienen datos personales: nunca van al repositorio
+*.xls
+*.xlsx
+*.doc
+*.docx
+*.csv
+*.zip
+*.m4a
+*.mp4
