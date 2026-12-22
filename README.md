@@ -2,7 +2,7 @@
 
 Plataforma para administrar préstamos: solicitudes, cobros por zona, clientes y cartera.
 
-Hoy funciona con **datos inventados que viven en memoria**. Todavía no tiene base de datos ni inicio de sesión, así que no se debe usar con clientes reales.
+Hoy funciona con **datos inventados que viven en memoria**. La base de datos (Supabase) ya está escrita y probada en `supabase/`, pero las pantallas todavía no la usan y no hay inicio de sesión, así que no se debe usar con clientes reales.
 
 ## Correr en el computador
 
@@ -11,7 +11,7 @@ Requiere Node 22 o superior.
 ```bash
 npm install
 npm run dev      # abre http://localhost:5173
-npm test         # pruebas de cuotas, mora y tasas
+npm test         # pruebas de cálculo y de la base de datos (no necesita Docker)
 npm run lint
 npm run build    # revisa tipos y compila en dist/
 ```
@@ -24,6 +24,8 @@ npm run build    # revisa tipos y compila en dist/
 | `src/datos` | Tipos, datos de ejemplo y el almacén que usan las pantallas |
 | `src/paginas` | Una pantalla por archivo |
 | `src/ui` | Piezas compartidas: menú, firma y campos |
+| `supabase/migrations` | Tablas, permisos y operaciones de la base de datos |
+| `supabase/pruebas` | Pruebas de permisos, pagos, entrega y cuadre sobre un Postgres embebido |
 
 Para conectar la base de datos se reemplaza `src/datos/almacen.tsx`; las pantallas solo conocen `useAlmacen`.
 
@@ -36,8 +38,25 @@ Para conectar la base de datos se reemplaza `src/datos/almacen.tsx`; las pantall
 - La solicitud no avanza si la tasa efectiva anual supera el tope de usura de la modalidad.
 - Ningún dato real de clientes entra al repositorio, ni siquiera en pruebas.
 
+## Base de datos
+
+Las pantallas leen las tablas, pero no escriben en ellas: todo cambio pasa por una función (`crear_solicitud`, `entregar_credito`, `registrar_pago`, `anular_pago`, `cerrar_cuadre`...) que revisa permisos y guarda todo o nada.
+
+| Rol | Puede |
+| --- | --- |
+| Gerencia | Todo, además de usuarios, zonas, topes y auditoría |
+| Administración | Entregar o rechazar créditos, caja y todas las zonas |
+| Supervisor | Anular pagos y cerrar cuadres en sus zonas |
+| Cobrador | Ver sus zonas, tomar solicitudes y registrar pagos |
+
+- El cálculo de cuotas y tasa existe en `src/dominio/credito.ts` y en SQL. Si cambia uno hay que cambiar el otro; las pruebas los comparan.
+- El tope de usura se registra cada mes en `topes_tasa`. Sin tope vigente no se entregan créditos.
+- El primer usuario de gerencia se crea a mano en Supabase; los demás los crea gerencia.
+
 ## Por definir
 
 - Campos y texto de la solicitud, según el formato de papel.
 - Si los domingos y festivos se cobran. Por ahora el pago diario cuenta todos los días.
+- Cómo se calcula una refinanciación. Las tablas guardan versiones, pero falta la operación.
+- Doble factor obligatorio para gerencia y administración: va con el inicio de sesión.
 - Captura de huella: depende de la tablet y del lector.
