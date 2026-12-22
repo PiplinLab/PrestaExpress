@@ -3,7 +3,11 @@
 create type public.rol as enum ('gerencia', 'administracion', 'supervisor', 'cobrador');
 create type public.frecuencia as enum ('diario', 'semanal', 'quincenal', 'mensual');
 create type public.modalidad as enum ('consumo', 'bajo_monto', 'productivo_urbano', 'popular_urbano');
-create type public.estado_solicitud as enum ('pendiente', 'rechazada', 'entregada');
+create type public.estado_solicitud as enum ('pendiente', 'aprobada', 'rechazada', 'entregada');
+-- cuotas: capital más interés en cuotas fijas.
+-- solo_interes: paga interés cada periodo y el capital baja solo cuando abona.
+-- acuerdo: reparte una deuda existente en cuotas, sin interés nuevo.
+create type public.tipo_credito as enum ('cuotas', 'solo_interes', 'acuerdo');
 
 create table public.zonas (
   id uuid primary key default gen_random_uuid(),
@@ -53,11 +57,15 @@ create table public.solicitudes (
   zona_id uuid not null references public.zonas (id),
   -- Copia de lo que el cliente llenó y firmó. No cambia aunque después se corrija su ficha.
   datos jsonb not null,
+  tipo public.tipo_credito not null,
   capital bigint not null check (capital > 0),
   tasa_diaria numeric(9, 6) not null check (tasa_diaria >= 0),
-  plazo_dias int not null check (plazo_dias between 1 and 720),
+  -- Solo interés no tiene plazo: dura hasta que abonen todo el capital.
+  plazo_dias int check (plazo_dias between 1 and 720),
   frecuencia public.frecuencia not null,
   modalidad public.modalidad not null,
+  -- Crédito que se cancela con este, en renovaciones y acuerdos de pago.
+  renueva_id uuid,
   firma_ruta text not null,
   firma_sha256 text not null check (firma_sha256 ~ '^[0-9a-f]{64}$'),
   estado public.estado_solicitud not null default 'pendiente',
@@ -66,7 +74,9 @@ create table public.solicitudes (
   creada_en timestamptz not null default now(),
   decidida_por uuid references public.usuarios (id),
   decidida_en timestamptz,
-  check (codeudor_id is distinct from persona_id)
+  check (codeudor_id is distinct from persona_id),
+  check ((tipo = 'solo_interes') = (plazo_dias is null)),
+  check (tipo <> 'acuerdo' or (tasa_diaria = 0 and renueva_id is not null))
 );
 
 -- El código sigue el consecutivo del Excel; al migrar se ajusta el inicio de la secuencia.
@@ -76,49 +86,67 @@ create table public.creditos (
   id uuid primary key default gen_random_uuid(),
   codigo bigint not null unique default nextval('public.codigo_credito'),
   solicitud_id uuid unique references public.solicitudes (id),
+  -- Una renovación es un crédito nuevo que cancela el anterior; el anterior queda intacto.
+  renueva_id uuid unique references public.creditos (id),
   persona_id uuid not null references public.personas (id),
   codeudor_id uuid references public.personas (id),
   zona_id uuid not null references public.zonas (id),
   orden_ruta int not null default 0,
   desembolso date not null,
+  -- Lo que el cliente recibió en la mano: el capital menos el saldo que se canceló.
+  entregado bigint not null check (entregado >= 0),
   entregado_por uuid references public.usuarios (id),
+  -- Cartera perdida o en recuperación: se totaliza aparte del balance.
+  en_recuperacion boolean not null default false,
   creado_en timestamptz not null default now()
 );
+alter table public.solicitudes add foreign key (renueva_id) references public.creditos (id);
 
--- Cada refinanciación agrega una versión; las anteriores se conservan.
-create table public.credito_condiciones (
-  id uuid primary key default gen_random_uuid(),
-  credito_id uuid not null references public.creditos (id),
-  version int not null check (version > 0),
+create table public.condiciones (
+  credito_id uuid primary key references public.creditos (id),
+  tipo public.tipo_credito not null,
   capital bigint not null check (capital > 0),
   tasa_diaria numeric(9, 6) not null check (tasa_diaria >= 0),
-  plazo_dias int not null check (plazo_dias > 0),
+  plazo_dias int check (plazo_dias > 0),
   frecuencia public.frecuencia not null,
   modalidad public.modalidad not null,
-  cargos bigint not null check (cargos >= 0),
-  total bigint not null check (total = capital + cargos),
   tasa_ea double precision not null,
-  creada_en timestamptz not null default now(),
-  unique (credito_id, version)
+  check ((tipo = 'solo_interes') = (plazo_dias is null))
 );
 
+-- Los créditos de solo interés no tienen cuotas fijas: su interés se calcula por día.
 create table public.cuotas (
-  condicion_id uuid not null references public.credito_condiciones (id),
+  credito_id uuid not null references public.creditos (id),
   numero int not null check (numero > 0),
   vence date not null,
-  valor bigint not null check (valor > 0),
-  primary key (condicion_id, numero)
+  capital bigint not null check (capital >= 0),
+  interes bigint not null check (interes >= 0),
+  valor bigint not null check (valor > 0 and valor = capital + interes),
+  primary key (credito_id, numero)
 );
 
 -- El id lo genera la tablet: reenviar el mismo pago por falta de señal no lo duplica.
 create table public.pagos (
   id uuid primary key,
   credito_id uuid not null references public.creditos (id),
-  valor bigint not null check (valor > 0),
+  capital bigint not null check (capital >= 0),
+  interes bigint not null check (interes >= 0),
+  mora bigint not null default 0 check (mora >= 0),
+  valor bigint not null check (valor > 0 and valor = capital + interes + mora),
+  mora_cobrador bigint not null generated always as (mora / 2) stored,
   fecha date not null,
-  medio text not null default 'efectivo' check (medio in ('efectivo', 'transferencia')),
+  -- Descuento y renovación bajan la deuda, pero no son dinero recibido.
+  medio text not null check (medio in ('efectivo', 'transferencia', 'descuento', 'renovacion')),
+  nota text not null default '',
   registrado_por uuid not null references public.usuarios (id),
   registrado_en timestamptz not null default now()
+);
+
+-- El cobrador registra en la calle y administración confirma que el dinero llegó.
+create table public.pago_validaciones (
+  pago_id uuid primary key references public.pagos (id),
+  validado_por uuid not null references public.usuarios (id),
+  validado_en timestamptz not null default now()
 );
 
 create table public.pago_anulaciones (
@@ -159,10 +187,13 @@ create table public.movimientos_caja (
   id uuid primary key default gen_random_uuid(),
   fecha date not null,
   tipo text not null check (tipo in ('entrada', 'salida')),
+  categoria text not null default 'general' check (categoria in ('general', 'gasto', 'vale', 'multa')),
   concepto text not null check (concepto <> ''),
   valor bigint not null check (valor > 0),
+  empleado_id uuid references public.usuarios (id),
   registrado_por uuid not null references public.usuarios (id),
-  registrado_en timestamptz not null default now()
+  registrado_en timestamptz not null default now(),
+  check (categoria not in ('vale', 'multa') or empleado_id is not null)
 );
 
 create table public.documentos (

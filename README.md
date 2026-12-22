@@ -40,23 +40,29 @@ Para conectar la base de datos se reemplaza `src/datos/almacen.tsx`; las pantall
 
 ## Base de datos
 
-Las pantallas leen las tablas, pero no escriben en ellas: todo cambio pasa por una función (`crear_solicitud`, `entregar_credito`, `registrar_pago`, `anular_pago`, `cerrar_cuadre`...) que revisa permisos y guarda todo o nada.
+Las pantallas leen las tablas, pero no escriben en ellas: todo cambio pasa por una función (`crear_solicitud`, `aprobar_solicitud`, `entregar_credito`, `registrar_pago`, `validar_pagos`, `cerrar_cuadre`...) que revisa permisos y guarda todo o nada.
 
 | Rol | Puede |
 | --- | --- |
-| Gerencia | Todo, además de usuarios, zonas, topes y auditoría |
-| Administración | Entregar o rechazar créditos, caja y todas las zonas |
-| Supervisor | Anular pagos y cerrar cuadres en sus zonas |
+| Gerencia | Todo. Solo gerencia aprueba, anula, da descuentos, marca cartera en recuperación y ve los ingresos por ruta |
+| Administración | Entregar créditos aprobados, validar pagos, cerrar cuadres y llevar la caja |
+| Supervisor | Lo mismo que un cobrador, en las zonas que tenga asignadas |
 | Cobrador | Ver sus zonas, tomar solicitudes y registrar pagos |
 
+Hay tres tipos de crédito: `cuotas` (capital más interés), `solo_interes` (el interés corre por día y el capital baja con abonos) y `acuerdo` (reparte una deuda sin interés nuevo). Una renovación es un crédito nuevo que cancela el anterior y entrega la diferencia.
+
+- Cada pago guarda por separado capital, interés y mora. La mora se reparte mitad cobrador y mitad empresa.
+- La vista `saldos` marca `llamar` a los 3 días de atraso.
+- Un día no se cierra si faltan pagos por validar.
 - El cálculo de cuotas y tasa existe en `src/dominio/credito.ts` y en SQL. Si cambia uno hay que cambiar el otro; las pruebas los comparan.
-- El tope de usura se registra cada mes en `topes_tasa`. Sin tope vigente no se entregan créditos.
+- El tope de usura se registra cada mes en `topes_tasa`. Sin tope vigente no se aprueban ni entregan créditos, y limita también la mora.
 - El primer usuario de gerencia se crea a mano en Supabase; los demás los crea gerencia.
 
 ## Por definir
 
 - Campos y texto de la solicitud, según el formato de papel.
 - Si los domingos y festivos se cobran. Por ahora el pago diario cuenta todos los días.
-- Cómo se calcula una refinanciación. Las tablas guardan versiones, pero falta la operación.
+- Desde qué monto es obligatorio el fiador y qué son los «dominicales ganados» de la tarjeta.
+- Registro de llamadas y mensajes de cobro con los límites de la Ley 2300 de 2023.
 - Doble factor obligatorio para gerencia y administración: va con el inicio de sesión.
 - Captura de huella: depende de la tablet y del lector.

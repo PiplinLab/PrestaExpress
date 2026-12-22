@@ -59,11 +59,12 @@ create policy ver on public.topes_tasa for select to authenticated using ((selec
 create policy ver on public.personas for select to authenticated using (id in (select privado.mis_personas()));
 create policy ver on public.solicitudes for select to authenticated using (zona_id in (select privado.mis_zonas()));
 create policy ver on public.creditos for select to authenticated using (zona_id in (select privado.mis_zonas()));
-create policy ver on public.credito_condiciones for select to authenticated using (credito_id in (select privado.mis_creditos()));
-create policy ver on public.cuotas for select to authenticated using (
-  condicion_id in (select c.id from public.credito_condiciones c where c.credito_id in (select privado.mis_creditos())));
+create policy ver on public.condiciones for select to authenticated using (credito_id in (select privado.mis_creditos()));
+create policy ver on public.cuotas for select to authenticated using (credito_id in (select privado.mis_creditos()));
 create policy ver on public.pagos for select to authenticated using (credito_id in (select privado.mis_creditos()));
 create policy ver on public.pago_anulaciones for select to authenticated using (
+  pago_id in (select p.id from public.pagos p where p.credito_id in (select privado.mis_creditos())));
+create policy ver on public.pago_validaciones for select to authenticated using (
   pago_id in (select p.id from public.pagos p where p.credito_id in (select privado.mis_creditos())));
 create policy ver on public.visitas for select to authenticated using (credito_id in (select privado.mis_creditos()));
 create policy ver on public.cuadres for select to authenticated using (zona_id in (select privado.mis_zonas()));
@@ -112,10 +113,10 @@ do $$
 declare t text;
 begin
   foreach t in array array['zonas', 'usuarios', 'usuario_zona', 'personas', 'topes_tasa', 'solicitudes', 'creditos',
-    'credito_condiciones', 'pagos', 'pago_anulaciones', 'visitas', 'cuadres', 'movimientos_caja', 'documentos', 'autorizaciones'] loop
+    'condiciones', 'pagos', 'pago_validaciones', 'pago_anulaciones', 'visitas', 'cuadres', 'movimientos_caja', 'documentos', 'autorizaciones'] loop
     execute format('create trigger auditar after insert or update or delete on public.%I for each row execute function privado.auditar()', t);
   end loop;
-  foreach t in array array['credito_condiciones', 'cuotas', 'pagos', 'pago_anulaciones', 'visitas', 'cuadres',
+  foreach t in array array['condiciones', 'cuotas', 'pagos', 'pago_validaciones', 'pago_anulaciones', 'visitas', 'cuadres',
     'movimientos_caja', 'autorizaciones', 'auditoria'] loop
     execute format('create trigger fijo before update or delete on public.%I for each row execute function privado.impedir_cambio()', t);
     execute format('create trigger fijo_todo before truncate on public.%I for each statement execute function privado.impedir_cambio()', t);
