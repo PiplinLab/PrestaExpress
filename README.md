@@ -51,8 +51,9 @@ Las pantallas leen las tablas, pero no escriben en ellas: todo cambio pasa por u
 
 Hay tres tipos de crédito: `cuotas` (capital más interés), `solo_interes` (el interés corre por día y el capital baja con abonos) y `acuerdo` (reparte una deuda sin interés nuevo). Una renovación es un crédito nuevo que cancela el anterior y entrega la diferencia.
 
-- Cada pago guarda por separado capital, interés y mora. El cobro de mora viene apagado; gerencia lo activa en `ajustes`.
+- Cada pago guarda por separado capital, interés y mora. El negocio no cobra mora, así que viene apagada en `ajustes`.
 - Un pago tomado sin señal se acepta hasta 7 días después. Si ese cuadre ya se cerró, el dinero entra al de hoy o al de mañana (`fecha_caja`).
+- Los «dominicales ganados» del Excel no se usan.
 - El fiador se pide siempre. Gerencia puede aprobar sin él si escribe el motivo.
 - Los créditos viejos que solo tienen resumen van en `creditos_historicos` y no suman en la cartera.
 - La vista `saldos` marca `llamar` a los 3 días de atraso.
@@ -65,7 +66,6 @@ Hay tres tipos de crédito: `cuotas` (capital más interés), `solo_interes` (el
 
 - Campos y texto de la solicitud, según el formato de papel.
 - Si los domingos y festivos se cobran. Por ahora el pago diario cuenta todos los días.
-- Cuánto se cobra de mora, y cómo cuentan los «dominicales ganados» de la tarjeta.
 - Guardar en la tablet los pagos sin señal: la base ya los recibe, falta la pantalla.
 - Registro de llamadas y mensajes de cobro con los límites de la Ley 2300 de 2023.
 - Doble factor obligatorio para gerencia y administración: va con el inicio de sesión.
