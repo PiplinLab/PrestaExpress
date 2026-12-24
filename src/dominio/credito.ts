@@ -1,5 +1,5 @@
 import type { Pesos } from './dinero'
-import { diasEntre, sumarDias, type Fecha } from './fechas'
+import { diasEntre, hoy, sumarDias, type Fecha } from './fechas'
 
 export const FRECUENCIAS = {
   diario: { nombre: 'Diario', dias: 1 },
@@ -10,7 +10,7 @@ export const FRECUENCIAS = {
 
 export type Frecuencia = keyof typeof FRECUENCIAS
 
-export type Condiciones = {
+export type DatosPlan = {
   capital: Pesos
   /** Interés simple por día sobre el capital inicial. 0.001 es 0,1 % diario. */
   tasaDiaria: number
@@ -29,7 +29,7 @@ const REDONDEO_CUOTA = 100
  * Arma el plan de pagos. Las cuotas suman exactamente el total: la última
  * absorbe la diferencia del redondeo.
  */
-export function crearPlan(c: Condiciones, desembolso: Fecha): Plan {
+export function crearPlan(c: DatosPlan, desembolso: Fecha): Plan {
   if (!Number.isSafeInteger(c.capital) || c.capital <= 0) throw new RangeError('El capital debe ser mayor que cero')
   if (!Number.isInteger(c.plazoDias) || c.plazoDias <= 0) throw new RangeError('El plazo debe ser mayor que cero')
   if (!Number.isFinite(c.tasaDiaria) || c.tasaDiaria < 0) throw new RangeError('La tasa no puede ser negativa')
@@ -78,47 +78,20 @@ export function soloInteres(capital: Pesos, tasaDiaria: number, frecuencia: Frec
   return { cuota: Math.round(capital * tasaDiaria * dias), tasaEA: (1 + tasaDiaria * dias) ** (365 / dias) - 1 }
 }
 
-export type EstadoCredito = 'al_dia' | 'en_mora' | 'vencido' | 'pagado'
+export type EstadoCredito = 'al_dia' | 'atrasado' | 'vencido' | 'pagado'
 
-export type Situacion = {
-  estado: EstadoCredito
-  pagado: Pesos
-  saldo: Pesos
-  /** Lo que debía haber pagado hasta ayer y no ha pagado. */
-  atrasado: Pesos
-  /** Días desde la cuota sin cubrir más antigua. */
-  diasMora: number
-  cuotasPagadas: number
-  /** Lo que hay que cobrar hoy: lo atrasado más la cuota que vence hoy. */
-  porCobrarHoy: Pesos
-  proxima: Cuota | null
+export function estadoDe(c: { saldo: Pesos; atrasado: Pesos; termina: Fecha | null }, fecha: Fecha): EstadoCredito {
+  if (c.saldo === 0) return 'pagado'
+  if (c.termina && c.termina < fecha) return 'vencido'
+  return c.atrasado > 0 ? 'atrasado' : 'al_dia'
 }
 
-/** Los pagos cubren las cuotas en orden, de la más antigua a la más nueva. */
-export function situacion(plan: Plan, pagado: Pesos, fecha: Fecha): Situacion {
-  let cubierto = pagado
-  let cuotasPagadas = 0
-  let atrasado = 0
-  let venceHoy = 0
-  let primeraSinCubrir: Cuota | null = null
-
-  for (const q of plan.cuotas) {
-    const falta = q.valor - Math.min(q.valor, cubierto)
-    cubierto -= q.valor - falta
-    if (falta === 0) {
-      cuotasPagadas++
-      continue
-    }
-    primeraSinCubrir ??= q
-    if (q.vence < fecha) atrasado += falta
-    else if (q.vence === fecha) venceHoy += falta
+/** Lo que el cliente va a pagar, para mostrarlo antes de entregar. La base hace su propio cálculo. */
+export function calcular(c: { tipo: string; capital: Pesos; tasaDiaria: number; plazoDias: number | null; frecuencia: Frecuencia }) {
+  if (c.plazoDias === null) {
+    const { cuota, tasaEA } = soloInteres(c.capital, c.tasaDiaria, c.frecuencia)
+    return { cuota, tasaEA, cantidad: null, total: null }
   }
-
-  const saldo = Math.max(0, plan.total - pagado)
-  const ultima = plan.cuotas.at(-1)
-  const diasMora = atrasado > 0 && primeraSinCubrir ? diasEntre(primeraSinCubrir.vence, fecha) : 0
-  const estado: EstadoCredito =
-    saldo === 0 ? 'pagado' : ultima && ultima.vence < fecha ? 'vencido' : atrasado > 0 ? 'en_mora' : 'al_dia'
-
-  return { estado, pagado, saldo, atrasado, diasMora, cuotasPagadas, porCobrarHoy: atrasado + venceHoy, proxima: primeraSinCubrir }
+  const plan = crearPlan({ ...c, plazoDias: c.plazoDias }, hoy())
+  return { cuota: plan.valorCuota, tasaEA: tasaEfectivaAnual(c.capital, plan, hoy()), cantidad: plan.cuotas.length, total: plan.total }
 }

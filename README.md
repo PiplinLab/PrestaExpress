@@ -2,7 +2,7 @@
 
 Plataforma para administrar préstamos: solicitudes, cobros por zona, clientes y cartera.
 
-Hoy funciona con **datos inventados que viven en memoria**. La base de datos está instalada en un proyecto de pruebas de Supabase (`prestaexpress-pruebas`), pero las pantallas todavía no la usan y no hay inicio de sesión, así que no se debe usar con clientes reales.
+Las pantallas trabajan con la base de datos de Supabase, con inicio de sesión. Por ahora hay solo un proyecto de pruebas (`prestaexpress-pruebas`): **no se debe usar con clientes reales**.
 
 ## Correr en el computador
 
@@ -10,28 +10,40 @@ Requiere Node 22 o superior.
 
 ```bash
 npm install
+cp .env.example .env.local   # y llenar la dirección y la clave pública del proyecto
 npm run dev      # abre http://localhost:5173
 npm test         # pruebas de cálculo y de la base de datos (no necesita Docker)
 npm run lint
 npm run build    # revisa tipos y compila en dist/
 ```
 
+Para probar sin tocar el proyecto alojado: `npx supabase init`, `npx supabase start` (necesita Docker) y activar `auth.mfa.totp` en su configuración.
+
+## Personas con acceso
+
+1. En Supabase, Authentication > Users > Add user, con «Auto Confirm User». Ahí se pone el correo y una primera clave.
+2. En la plataforma, gerencia entra a Ajustes y le da nombre, rol y zonas. Sin este paso la cuenta no ve nada.
+3. Cada persona cambia su clave en su nombre, arriba. Gerencia y administración configuran además una aplicación de códigos; la base no les responde sin ese código.
+
+La primera persona de gerencia se registra en el editor SQL de Supabase: `insert into usuarios (id, nombre, rol) values ('<id de la cuenta>', '<nombre>', 'gerencia');`. Conviene apagar el registro abierto en Authentication > Sign In / Providers. Si alguien pierde el celular de los códigos, se le borra el factor desde Authentication > Users.
+
 ## Dónde está cada cosa
 
 | Carpeta | Contenido |
 | --- | --- |
 | `src/dominio` | Reglas del negocio sin pantalla: cuotas, mora, tasa efectiva anual, topes y fechas |
-| `src/datos` | Tipos, datos de ejemplo y el almacén que usan las pantallas |
+| `src/datos` | Sesión, conexión con Supabase, consultas y operaciones |
 | `src/paginas` | Una pantalla por archivo |
 | `src/ui` | Piezas compartidas: menú, firma y campos |
 | `supabase/migrations` | Tablas, permisos y operaciones de la base de datos |
 | `supabase/pruebas` | Pruebas de permisos, pagos, entrega y cuadre sobre un Postgres embebido |
 
-Para conectar la base de datos se reemplaza `src/datos/almacen.tsx`; las pantallas solo conocen `useAlmacen`.
+Las listas salen de una sola consulta, `tablero()`, que cada pantalla lee con `useAlmacen`. Los cambios están en `src/datos/operaciones.ts`.
 
 ## Reglas
 
 - El dinero va en pesos enteros y las cuotas suman exactamente el total.
+- La solicitud larga es para créditos nuevos y la corta para renovaciones. Sus campos están en `src/dominio/formato.ts`.
 - Saldo, atraso y mora se calculan a partir de los pagos; nunca se escriben a mano.
 - Un pago no se edita ni se borra: se anula y queda en el historial.
 - "Hoy" es siempre la fecha de Colombia.
@@ -60,15 +72,13 @@ Hay tres tipos de crédito: `cuotas` (capital más interés), `solo_interes` (el
 - Un día no se cierra si faltan pagos por validar.
 - El cálculo de cuotas y tasa existe en `src/dominio/credito.ts` y en SQL. Si cambia uno hay que cambiar el otro; las pruebas los comparan.
 - Las migraciones de `supabase/migrations` ya están instaladas: no se editan, cada cambio va en un archivo nuevo.
-- El tope de usura se registra cada mes en `topes_tasa`. Sin tope vigente no se aprueban ni entregan créditos, y limita también la mora.
-- El primer usuario de gerencia se crea a mano en Supabase; los demás los crea gerencia.
+- El tope de usura se registra cada mes en Ajustes (`topes_tasa`). Sin tope vigente no se aprueban ni entregan créditos, y limita también la mora.
 
 ## Por definir
 
-- Si la solicitud corta es la de renovación. Los campos de cada formato están en `src/dominio/formato.ts`.
 - Texto legal de la solicitud y de la autorización de datos: lo revisa un abogado.
 - Si los domingos y festivos se cobran. Por ahora el pago diario cuenta todos los días.
 - Guardar en la tablet los pagos sin señal: la base ya los recibe, falta la pantalla.
 - Registro de llamadas y mensajes de cobro con los límites de la Ley 2300 de 2023.
-- Doble factor obligatorio para gerencia y administración: va con el inicio de sesión.
+- Datos y foto de la letra de cambio: la base ya los recibe, falta la pantalla.
 - Captura de huella: depende de la tablet y del lector, y necesita su propia autorización.

@@ -1,71 +1,196 @@
 import { ArrowLeft } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
-import { useAlmacen } from '../datos/almacen'
+import { useAlmacen, type Ficha } from '../datos/almacen'
+import { anularPago, darDescuento, marcarRecuperacion } from '../datos/operaciones'
+import { useUsuario } from '../datos/sesion'
+import { pedir, supabase, textoDe } from '../datos/supabase'
+import type { ResultadoVisita } from '../datos/tipos'
 import { FRECUENCIAS } from '../dominio/credito'
 import { pesos } from '../dominio/dinero'
 import { fechaCorta, hoy } from '../dominio/fechas'
-import { Dato, Estado, Titulo, Vacio } from '../ui/piezas'
+import { Aviso, CampoPesos, Cargando, ConMotivo, Dato, Estado, Titulo, Vacio } from '../ui/piezas'
+import { RegistrarPago, RESULTADOS } from '../ui/RegistrarPago'
+import { useAccion } from '../ui/useAccion'
 import { NoExiste } from './NoExiste'
+
+type Cuota = { numero: number; vence: string; valor: number }
+type Pago = {
+  id: string; fecha: string; valor: number; interes: number; medio: string; nota: string; registrado_en: string
+  pago_anulaciones: { motivo: string } | null
+  pago_validaciones: { validado_en: string } | null
+}
+type Visita = { id: string; fecha: string; resultado: ResultadoVisita; registrada_en: string }
+type Historia = { cuotas: Cuota[]; pagos: Pago[]; visitas: Visita[] }
+
+const MEDIOS: Record<string, string> = {
+  efectivo: 'Efectivo', transferencia: 'Transferencia', descuento: 'Descuento', renovacion: 'Cancelado con la renovación',
+}
+
+async function traerHistoria(id: string): Promise<Historia> {
+  const [cuotas, pagos, visitas] = await Promise.all([
+    pedir(supabase.from('cuotas').select('numero, vence, valor').eq('credito_id', id).order('numero').returns<Cuota[]>()),
+    pedir(supabase.from('pagos')
+      .select('id, fecha, valor, interes, medio, nota, registrado_en, pago_anulaciones(motivo), pago_validaciones(validado_en)')
+      .eq('credito_id', id).order('registrado_en', { ascending: false }).returns<Pago[]>()),
+    pedir(supabase.from('visitas').select('id, fecha, resultado, registrada_en').eq('credito_id', id).returns<Visita[]>()),
+  ])
+  return { cuotas, pagos, visitas }
+}
 
 export function DetallePrestamo() {
   const { id } = useParams()
   const f = useAlmacen().fichas.find((x) => x.id === id)
+  const [historia, setHistoria] = useState<Historia | null>(null)
+  const [falla, setFalla] = useState('')
+
+  // La ficha cambia cada vez que las listas se actualizan, por ejemplo tras un pago.
+  useEffect(() => {
+    if (!f) return
+    let vigente = true
+    traerHistoria(f.id).then((h) => vigente && setHistoria(h), (e) => vigente && setFalla(textoDe(e)))
+    return () => {
+      vigente = false
+    }
+  }, [f])
+
   if (!f) return <NoExiste />
-  const { plan, situacion: s, condiciones: c } = f
 
   return (
     <>
       <Link to="/prestamos" className="mb-3 inline-flex min-h-11 items-center gap-2 font-medium text-marca-2">
         <ArrowLeft size={18} aria-hidden /> Préstamos
       </Link>
-      <Titulo detalle={`Código ${f.cliente.codigo}, ${f.zona.nombre}`} accion={<Estado valor={s.estado} />}>{f.cliente.nombre}</Titulo>
+      <Titulo detalle={`Código ${f.codigo}, ${f.zona.nombre}${f.enRecuperacion ? ', en recuperación' : ''}`} accion={<Estado valor={f.estado} />}>{f.cliente.nombre}</Titulo>
 
       <dl className="panel grid grid-cols-2 gap-5 p-5 md:grid-cols-4">
-        <Dato nombre="Saldo"><span className="text-2xl">{pesos(s.saldo)}</span></Dato>
-        <Dato nombre="Atrasado"><span className={`text-2xl ${s.atrasado > 0 ? 'text-mal' : ''}`}>{pesos(s.atrasado)}</span></Dato>
-        <Dato nombre="Pagado"><span className="text-2xl">{pesos(s.pagado)}</span></Dato>
-        <Dato nombre="Cuotas pagadas"><span className="text-2xl">{s.cuotasPagadas} de {plan.cuotas.length}</span></Dato>
-        <Dato nombre="Prestado">{pesos(c.capital)}</Dato>
-        <Dato nombre="Total con intereses">{pesos(plan.total)}</Dato>
-        <Dato nombre="Cuota">{pesos(plan.valorCuota)} {FRECUENCIAS[c.frecuencia].nombre.toLowerCase()}</Dato>
-        <Dato nombre="Plazo">{fechaCorta(f.desembolso)} a {fechaCorta(plan.cuotas.at(-1)!.vence)}</Dato>
+        <Dato nombre="Saldo"><span className="text-2xl">{pesos(f.saldo)}</span></Dato>
+        <Dato nombre="Atrasado"><span className={`text-2xl ${f.atrasado > 0 ? 'text-mal' : ''}`}>{pesos(f.atrasado)}</span></Dato>
+        <Dato nombre="Pagado"><span className="text-2xl">{pesos(f.pagado)}</span></Dato>
+        <Dato nombre="Días de atraso"><span className="text-2xl">{f.diasAtraso}</span></Dato>
+        <Dato nombre="Prestado">{pesos(f.capital)}</Dato>
+        {f.total !== null
+          ? <Dato nombre="Total con intereses">{pesos(f.total)}</Dato>
+          : <Dato nombre="Capital que debe">{pesos(f.saldoCapital)}</Dato>}
+        <Dato nombre={f.tipo === 'solo_interes' ? 'Interés de cada pago' : 'Cuota'}>{pesos(f.valorCuota)} {FRECUENCIAS[f.frecuencia].nombre.toLowerCase()}</Dato>
+        <Dato nombre="Plazo">{fechaCorta(f.desembolso)} {f.termina ? `a ${fechaCorta(f.termina)}` : 'en adelante'}</Dato>
+        <Dato nombre="Teléfono">{f.cliente.telefono || 'Sin teléfono'}</Dato>
+        <Dato nombre="Dirección">{f.cliente.direccion || 'Sin dirección'}</Dato>
+        <Dato nombre="Codeudor">{f.codeudor ? `${f.codeudor.nombre} ${f.codeudor.telefono}` : 'Sin codeudor'}</Dato>
       </dl>
 
-      <div className="mt-8 grid items-start gap-8 lg:grid-cols-[3fr_2fr]">
-        <section>
-          <h2 className="mb-3 text-lg font-bold">Tarjeta de cuotas</h2>
-          <ol className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2">
-            {plan.cuotas.map((q) => {
-              const pagada = q.numero <= s.cuotasPagadas
-              const tarde = !pagada && q.vence < hoy()
-              return (
-                <li key={q.numero} className={`rounded-lg border p-2 text-sm ${pagada ? 'border-transparent bg-bien-fondo text-bien' : tarde ? 'border-transparent bg-mal-fondo text-mal' : 'border-linea bg-white'}`}>
-                  <span className="flex justify-between"><strong>{q.numero}</strong>{pagada ? 'Pagada' : tarde ? 'Debe' : ''}</span>
-                  <span className="block">{pesos(q.valor)}</span>
-                  <span className="block opacity-85">{fechaCorta(q.vence).replace(/ de \d{4}$/, '')}</span>
-                </li>
-              )
-            })}
-          </ol>
+      {f.saldo > 0 && (
+        <section className="panel mt-4 p-5">
+          <h2 className="mb-3 text-lg font-bold">Registrar un pago</h2>
+          <RegistrarPago key={f.pagado} ficha={f} completo />
         </section>
-        <section>
-          <h2 className="mb-3 text-lg font-bold">Historial de visitas</h2>
-          {f.visitas.length === 0 ? (
-            <Vacio>Todavía no hay visitas.</Vacio>
-          ) : (
-            <ul className="panel max-h-[34rem] divide-y divide-linea overflow-y-auto">
-              {f.visitas.toReversed().map((v) => (
-                <li key={v.id} className={`flex justify-between gap-3 px-4 py-3 ${v.anulada ? 'text-suave line-through' : ''}`}>
-                  <span>{fechaCorta(v.fecha)}</span>
-                  <span className={v.anulada ? '' : v.valor > 0 ? 'font-semibold' : 'font-semibold text-mal'}>
-                    {v.valor > 0 ? pesos(v.valor) : 'No pagó'}{v.anulada && ' (anulada)'}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
+      )}
+      {f.saldo > 0 && <Gerencia ficha={f} />}
+
+      {falla && <Aviso>{falla}</Aviso>}
+      {!historia && !falla && <Cargando />}
+      {historia && (
+        <div className="mt-8 grid items-start gap-8 lg:grid-cols-[3fr_2fr]">
+          <Cuotas ficha={f} cuotas={historia.cuotas} />
+          <Movimientos historia={historia} />
+        </div>
+      )}
     </>
+  )
+}
+
+/** Lo que solo gerencia puede hacer con un crédito activo. */
+function Gerencia({ ficha: f }: { ficha: Ficha }) {
+  const { rol } = useUsuario()
+  const { ocupado, error, hacer } = useAccion()
+  const [descuento, setDescuento] = useState(0)
+  if (rol !== 'gerencia') return null
+  return (
+    <details className="panel mt-4 p-5">
+      <summary className="min-h-8 cursor-pointer font-semibold">Descuento y recuperación</summary>
+      <div className="mt-4 flex flex-wrap items-end gap-3">
+        <div className="w-44"><CampoPesos etiqueta="Valor del descuento" valor={descuento} alCambiar={setDescuento} /></div>
+        {descuento > 0 && descuento <= f.saldo && (
+          <ConMotivo boton="Dar descuento" confirmar={`Descontar ${pesos(descuento)}`} ocupado={ocupado} alConfirmar={(m) => hacer(() => darDescuento(f.id, descuento, m)).then((ok) => ok && setDescuento(0))} />
+        )}
+      </div>
+      <button className="boton-borde mt-4" disabled={ocupado} onClick={() => hacer(() => marcarRecuperacion(f.id, !f.enRecuperacion))}>
+        {f.enRecuperacion ? 'Devolver a la cartera normal' : 'Pasar a recuperación'}
+      </button>
+      {error && <Aviso>{error}</Aviso>}
+    </details>
+  )
+}
+
+function Cuotas({ ficha: f, cuotas }: { ficha: Ficha; cuotas: Cuota[] }) {
+  if (cuotas.length === 0)
+    return (
+      <section>
+        <h2 className="mb-3 text-lg font-bold">Solo interés</h2>
+        <p className="panel p-5">El interés corre cada día sobre el capital que debe. Lo que pague de más baja el capital.</p>
+      </section>
+    )
+  let cubierto = f.pagado
+  return (
+    <section>
+      <h2 className="mb-3 text-lg font-bold">Tarjeta de cuotas</h2>
+      <ol className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2">
+        {cuotas.map((q) => {
+          cubierto -= q.valor
+          const pagada = cubierto >= 0
+          const tarde = !pagada && q.vence < hoy()
+          return (
+            <li key={q.numero} className={`rounded-lg border p-2 text-sm ${pagada ? 'border-transparent bg-bien-fondo text-bien' : tarde ? 'border-transparent bg-mal-fondo text-mal' : 'border-linea bg-white'}`}>
+              <span className="flex justify-between"><strong>{q.numero}</strong>{pagada ? 'Pagada' : tarde ? 'Debe' : ''}</span>
+              <span className="block">{pesos(q.valor)}</span>
+              <span className="block opacity-85">{fechaCorta(q.vence).replace(/ de \d{4}$/, '')}</span>
+            </li>
+          )
+        })}
+      </ol>
+    </section>
+  )
+}
+
+function Movimientos({ historia: { pagos, visitas } }: { historia: Historia }) {
+  const { rol } = useUsuario()
+  const { ocupado, error, hacer } = useAccion()
+  const todo = [
+    ...pagos.map((p) => ({ en: p.registrado_en, fecha: p.fecha, id: p.id, pago: p, visita: null })),
+    ...visitas.map((v) => ({ en: v.registrada_en, fecha: v.fecha, id: v.id, pago: null, visita: v })),
+  ].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.en.localeCompare(a.en))
+
+  return (
+    <section>
+      <h2 className="mb-3 text-lg font-bold">Pagos y visitas</h2>
+      {error && <Aviso>{error}</Aviso>}
+      {todo.length === 0 ? (
+        <Vacio>Todavía no hay pagos ni visitas.</Vacio>
+      ) : (
+        <ul className="panel max-h-[34rem] divide-y divide-linea overflow-y-auto">
+          {todo.map(({ id, fecha, pago: p, visita }) => {
+            const anulado = p?.pago_anulaciones
+            return (
+              <li key={id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3">
+                <span>
+                  {fechaCorta(fecha)}
+                  {p && (
+                    <span className="block text-sm text-suave">
+                      {MEDIOS[p.medio]}{p.nota && `: ${p.nota}`}
+                      {anulado ? `. Anulado: ${anulado.motivo}` : ['efectivo', 'transferencia'].includes(p.medio) && !p.pago_validaciones && ', sin validar'}
+                    </span>
+                  )}
+                </span>
+                {visita && <span className="font-semibold text-mal">{RESULTADOS[visita.resultado]}</span>}
+                {p && <span className={anulado ? 'text-suave line-through' : 'font-semibold'}>{pesos(p.valor)}</span>}
+                {p && !anulado && rol === 'gerencia' && p.medio !== 'renovacion' && (
+                  <ConMotivo boton="Anular" confirmar="Anular pago" ocupado={ocupado} alConfirmar={(m) => hacer(() => anularPago(p.id, m))} />
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
   )
 }

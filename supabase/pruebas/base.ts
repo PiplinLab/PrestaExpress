@@ -5,9 +5,11 @@ import { PGlite } from '@electric-sql/pglite'
 const SUPABASE = `
   create role anon; create role authenticated; create role service_role bypassrls;
   create schema auth; create schema storage;
-  create table auth.users (id uuid primary key);
+  create table auth.users (id uuid primary key, email text, email_confirmed_at timestamptz);
   create function auth.uid() returns uuid language sql stable as
     $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+  create function auth.jwt() returns jsonb language sql stable as
+    $$ select jsonb_build_object('aal', current_setting('request.jwt.claim.aal', true)) $$;
   create table storage.buckets (id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
   create table storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text, name text);
   alter table storage.objects enable row level security;
@@ -29,11 +31,12 @@ export async function crearBase() {
   return db
 }
 
-/** Ejecuta una consulta con los permisos de un usuario; sin usuario, como visitante anónimo. */
-export function como(db: PGlite, usuario: string | null) {
+/** Ejecuta una consulta con los permisos de un usuario; sin usuario, como visitante anónimo. `aal2` es con doble factor. */
+export function como(db: PGlite, usuario: string | null, aal: 'aal1' | 'aal2' = 'aal2') {
   return async <T = Record<string, unknown>>(sql: string, valores: unknown[] = []): Promise<T[]> =>
     db.transaction(async (tx) => {
       await tx.query(`select set_config('request.jwt.claim.sub', $1, true)`, [usuario ?? ''])
+      await tx.query(`select set_config('request.jwt.claim.aal', $1, true)`, [aal])
       await tx.exec(`set local role ${usuario ? 'authenticated' : 'anon'}`)
       return (await tx.query<T>(sql, valores)).rows
     })

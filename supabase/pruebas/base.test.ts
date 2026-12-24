@@ -24,7 +24,7 @@ beforeAll(async () => {
     [cobrador, 'cobrador', true, zona1], [otroCobrador, 'cobrador', true, zona2], [retirado, 'cobrador', false, zona1],
   ] as const
   for (const [id, rol, activo, zona] of usuarios) {
-    await db.query('insert into auth.users values ($1)', [id])
+    await db.query('insert into auth.users values ($1, $2, now())', [id, `${id}@ejemplo.test`])
     await db.query('insert into usuarios (id, nombre, rol, activo) values ($1, $2::text, $2::text::rol, $3)', [id, rol, activo])
     if (zona) await db.query('insert into usuario_zona values ($1, $2)', [id, zona])
   }
@@ -374,6 +374,54 @@ describe('pagos y cuadre', () => {
     expect(await como(db, admin)('select * from creditos_historicos')).toHaveLength(2)
     expect(await como(db, cobrador)('select * from creditos_historicos')).toEqual([])
     expect(await como(db, gerente)('select * from saldos')).toHaveLength(antes)
+  })
+
+  it('gerencia y administración no ven ni hacen nada sin el doble factor', async () => {
+    const solicitud = await solicitar()
+    for (const jefe of [gerente, admin]) {
+      expect(await como(db, jefe, 'aal1')('select * from creditos')).toEqual([])
+      // Su propia fila sí: así la pantalla sabe que debe pedir el código.
+      expect(await como(db, jefe, 'aal1')('select id from usuarios')).toEqual([{ id: jefe }])
+    }
+    await expect(como(db, gerente, 'aal1')('select aprobar_solicitud($1)', [solicitud])).rejects.toThrow('No tienes permiso')
+    expect((await como(db, cobrador, 'aal1')('select id from solicitudes where id = $1', [solicitud]))).toHaveLength(1)
+  })
+
+  it('el tablero trae solo lo de las zonas de cada uno y lo que toca cobrar hoy', async () => {
+    const cuotas = await entregar(zona1, { capital: 300_000, tasa: 0 })
+    const interes = await entregar(zona1, { tipo: 'solo_interes', capital: 1_000_000, tasa: 0.0005, frecuencia: 'semanal' })
+    await envejecer(cuotas, 2)
+    await envejecer(interes, 15)
+    const pago = await pagar(cobrador, cuotas, 5_000)
+    type Tablero = { zonas: { id: string }[]; creditos: Record<string, unknown>[]; solicitudes: { zonaId: string }[] }
+    const ver = async (quien: string) => (await como(db, quien)<{ t: Tablero }>('select tablero() as t'))[0]!.t
+    const mio = await ver(cobrador)
+    // Dos cuotas de $10.000, una de ayer y otra de hoy, menos lo pagado.
+    expect(mio.creditos.find((c) => c.id === cuotas)).toMatchObject({ atrasado: 5_000, porCobrar: 15_000, pagadoHoy: 5_000, cuotas: 30, saldo: 295_000 })
+    // Dos cortes de siete días.
+    expect(mio.creditos.find((c) => c.id === interes)).toMatchObject({ porCobrar: 7_000, valorCuota: 3_500, termina: null, saldo: 1_007_500 })
+    expect(mio.zonas).toEqual([expect.objectContaining({ id: zona1 })])
+    const otro = await ver(otroCobrador)
+    expect(otro.creditos.every((c) => c.zonaId === zona2) && otro.solicitudes.every((s) => s.zonaId === zona2)).toBe(true)
+
+    const abierto = () => como(db, admin)<{ sin_validar: number }>('select sin_validar from dias_abiertos where zona_id = $1 and fecha = $2', [zona1, hoy()])
+    const antes = (await abierto())[0]!.sin_validar
+    await como(db, admin)('select validar_pagos(array[$1]::uuid[])', [pago])
+    expect((await abierto())[0]!.sin_validar).toBe(antes - 1)
+  })
+
+  it('solo gerencia da acceso, y únicamente a cuentas confirmadas', async () => {
+    const nuevo = randomUUID()
+    await db.query(`insert into auth.users values ($1, 'nuevo@ejemplo.test', null)`, [nuevo])
+    const dar = (quien: string, correo = 'Nuevo@ejemplo.test', rol = 'cobrador') =>
+      como(db, quien)('select dar_acceso($1, $2, $3, true, array[$4]::uuid[])', [correo, 'Persona Nueva', rol, zona2])
+    await expect(dar(gerente)).rejects.toThrow('No hay una cuenta confirmada')
+    await db.query('update auth.users set email_confirmed_at = now() where id = $1', [nuevo])
+    await expect(dar(admin)).rejects.toThrow('No tienes permiso')
+    await expect(como(db, admin)('select * from accesos()')).rejects.toThrow('No tienes permiso')
+    await dar(gerente)
+    expect(await como(db, nuevo)('select id from zonas')).toEqual([{ id: zona2 }])
+    await expect(dar(gerente, `${gerente}@ejemplo.test`)).rejects.toThrow('No puedes quitarte')
   })
 
   it('todo cambio queda en la auditoría con su responsable, y no se puede borrar', async () => {

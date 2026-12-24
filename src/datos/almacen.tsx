@@ -1,69 +1,62 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react'
-import { crearPlan, situacion, type Plan, type Situacion } from '../dominio/credito'
-import type { Pesos } from '../dominio/dinero'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { estadoDe, type EstadoCredito } from '../dominio/credito'
 import { hoy } from '../dominio/fechas'
-import * as ejemplo from './ejemplo'
-import type { Cliente, Credito, Solicitud, Zona } from './tipos'
+import { Cargando, ErrorDeCarga } from '../ui/piezas'
+import { pedir, supabase, textoDe } from './supabase'
+import type { Credito, Tablero, Zona } from './tipos'
 
-/** Un crédito con todo lo que las pantallas necesitan ya calculado. */
-export type FichaCredito = Credito & { cliente: Cliente; zona: Zona; plan: Plan; situacion: Situacion }
+/** Un crédito con lo que las pantallas necesitan a la mano. */
+export type Ficha = Credito & { zona: Zona; estado: EstadoCredito }
 
-type Almacen = {
-  zonas: Zona[]
-  clientes: Cliente[]
-  fichas: FichaCredito[]
-  solicitudes: Solicitud[]
-  registrarVisita: (creditoId: string, valor: Pesos) => void
-  anularVisita: (creditoId: string, visitaId: string) => void
-  enviarSolicitud: (s: Omit<Solicitud, 'id' | 'fecha'>) => Solicitud
+type Almacen = Omit<Tablero, 'creditos'> & {
+  fichas: Ficha[]
+  recargar: () => Promise<void>
 }
 
 const Contexto = createContext<Almacen | null>(null)
 
-/**
- * Almacén provisional en memoria: al recargar la página vuelve a los datos de
- * ejemplo. Las pantallas solo conocen `useAlmacen`, así que conectar la base
- * de datos es reemplazar este archivo.
- */
+/** Trae de la base todo lo que las listas muestran y lo mantiene al día. */
 export function ProveedorAlmacen({ children }: { children: ReactNode }) {
-  const [creditos, setCreditos] = useState(ejemplo.creditos)
-  const [solicitudes, setSolicitudes] = useState<Solicitud[]>([])
-  const { zonas, clientes } = ejemplo
+  const [tablero, setTablero] = useState<Tablero | null>(null)
+  const [falla, setFalla] = useState('')
 
-  const fichas = useMemo(
-    () =>
-      creditos.map((c): FichaCredito => {
-        const cliente = clientes.find((x) => x.id === c.clienteId)!
-        const zona = zonas.find((z) => z.id === cliente.zonaId)!
-        const plan = crearPlan(c.condiciones, c.desembolso)
-        const pagado = c.visitas.reduce((s, v) => s + (v.anulada ? 0 : v.valor), 0)
-        return { ...c, cliente, zona, plan, situacion: situacion(plan, pagado, hoy()) }
-      }),
-    [creditos, clientes, zonas],
+  const recargar = useCallback(async () => {
+    try {
+      setTablero(await pedir(supabase.rpc('tablero').returns<Tablero>() as PromiseLike<{ data: Tablero | null; error: null }>))
+      setFalla('')
+    } catch (e) {
+      setFalla(textoDe(e))
+    }
+  }, [])
+
+  // Al volver a la pestaña puede ser otro día o haber pagos de otra persona.
+  useEffect(() => {
+    void recargar()
+    const alVolver = () => document.visibilityState === 'visible' && void recargar()
+    document.addEventListener('visibilitychange', alVolver)
+    return () => document.removeEventListener('visibilitychange', alVolver)
+  }, [recargar])
+
+  const valor = useMemo(() => {
+    if (!tablero) return null
+    const { creditos, ...resto } = tablero
+    const fichas = creditos.map((c): Ficha => ({
+      ...c, zona: tablero.zonas.find((z) => z.id === c.zonaId)!, estado: estadoDe(c, hoy()),
+    }))
+    return { ...resto, fichas, recargar }
+  }, [tablero, recargar])
+
+  if (!valor) return falla ? <ErrorDeCarga mensaje={falla} reintentar={recargar} /> : <Cargando />
+  return (
+    <Contexto value={valor}>
+      {falla && (
+        <p role="alert" className="no-imprimir bg-mal-fondo px-4 py-2 text-center font-medium text-mal">
+          {falla} Lo que ves puede no estar al día. <button className="underline" onClick={recargar}>Actualizar</button>
+        </p>
+      )}
+      {children}
+    </Contexto>
   )
-
-  const registrarVisita = useCallback((creditoId: string, valor: Pesos) => {
-    const visita = { id: crypto.randomUUID(), fecha: hoy(), valor }
-    setCreditos((xs) => xs.map((c) => (c.id === creditoId ? { ...c, visitas: [...c.visitas, visita] } : c)))
-  }, [])
-
-  const anularVisita = useCallback((creditoId: string, visitaId: string) => {
-    setCreditos((xs) =>
-      xs.map((c) => (c.id === creditoId ? { ...c, visitas: c.visitas.map((v) => (v.id === visitaId ? { ...v, anulada: true } : v)) } : c)),
-    )
-  }, [])
-
-  const enviarSolicitud = useCallback((s: Omit<Solicitud, 'id' | 'fecha'>) => {
-    const nueva: Solicitud = { ...s, id: crypto.randomUUID(), fecha: hoy() }
-    setSolicitudes((xs) => [nueva, ...xs])
-    return nueva
-  }, [])
-
-  const valor = useMemo(
-    () => ({ zonas, clientes, fichas, solicitudes, registrarVisita, anularVisita, enviarSolicitud }),
-    [zonas, clientes, fichas, solicitudes, registrarVisita, anularVisita, enviarSolicitud],
-  )
-  return <Contexto value={valor}>{children}</Contexto>
 }
 
 export function useAlmacen() {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { crearPlan, diariaDeMensual, FRECUENCIAS, situacion, soloInteres, tasaEfectivaAnual, type Frecuencia } from './credito'
+import { crearPlan, diariaDeMensual, estadoDe, FRECUENCIAS, soloInteres, tasaEfectivaAnual, type Frecuencia } from './credito'
 import { leerPesos, pesos } from './dinero'
 import { hoy, sumarDias } from './fechas'
 
@@ -55,23 +55,14 @@ describe('soloInteres', () => {
   })
 })
 
-describe('situacion', () => {
-  const plan = crearPlan({ capital: 300_000, tasaDiaria: 0, plazoDias: 30, frecuencia: 'diario' }, inicio) // 30 x 10.000
-
-  it('está al día si pagó todo lo vencido, y hoy debe la cuota de hoy', () => {
-    const s = situacion(plan, 40_000, sumarDias(inicio, 5))
-    expect(s).toMatchObject({ estado: 'al_dia', atrasado: 0, diasMora: 0, porCobrarHoy: 10_000, cuotasPagadas: 4 })
-  })
-
-  it('un abono parcial deja la cuota pendiente y cuenta la mora desde ella', () => {
-    const s = situacion(plan, 25_000, sumarDias(inicio, 5))
-    expect(s).toMatchObject({ estado: 'en_mora', atrasado: 15_000, diasMora: 2, porCobrarHoy: 25_000, cuotasPagadas: 2 })
-  })
-
-  it('queda vencido al pasar la última cuota y pagado al llegar a cero', () => {
-    expect(situacion(plan, 290_000, sumarDias(inicio, 31)).estado).toBe('vencido')
-    expect(situacion(plan, 300_000, sumarDias(inicio, 31))).toMatchObject({ estado: 'pagado', saldo: 0, proxima: null })
-  })
+describe('estadoDe', () => {
+  const hoy = '2026-12-24'
+  it.each([
+    [{ saldo: 0, atrasado: 0, termina: '2026-12-01' }, 'pagado'],
+    [{ saldo: 10, atrasado: 10, termina: '2026-12-23' }, 'vencido'],
+    [{ saldo: 10, atrasado: 5, termina: '2026-12-24' }, 'atrasado'],
+    [{ saldo: 10, atrasado: 0, termina: null }, 'al_dia'],
+  ])('%o es %s', (credito, estado) => expect(estadoDe(credito, hoy)).toBe(estado))
 })
 
 describe('fechas y dinero', () => {
