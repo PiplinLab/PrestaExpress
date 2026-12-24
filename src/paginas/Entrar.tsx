@@ -24,7 +24,7 @@ function Hoja({ titulo, volver, children }: { titulo: string; volver?: boolean; 
         <h1 className="mb-4 text-xl font-bold">{titulo}</h1>
         {children}
       </section>
-      {volver && <button className="boton mt-3 self-start" onClick={salir}>Entrar con otra cuenta</button>}
+      {volver && <button className="boton mt-3 self-start" onClick={() => void salir()}>Entrar con otra cuenta</button>}
     </main>
   )
 }

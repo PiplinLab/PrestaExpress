@@ -1,17 +1,20 @@
 import type { Pesos } from '../dominio/dinero'
 import type { Fecha } from '../dominio/fechas'
-import { pedir, supabase } from './supabase'
-import type { Condiciones, DatosPersona, Medio, ResultadoVisita, Rol } from './tipos'
+import type { Cobro } from './local'
+import { exigirConexion, pedir, supabase } from './supabase'
+import type { Condiciones, DatosPersona, Rol } from './tipos'
 
 /** Todo cambio pasa por una función de la base, que revisa permisos y guarda todo o nada. */
-const ejecutar = (funcion: string, datos: Record<string, unknown>) => pedir(supabase.rpc(funcion, datos))
+const ejecutar = async (funcion: string, datos: Record<string, unknown>) => {
+  await exigirConexion()
+  return pedir(supabase.rpc(funcion, datos))
+}
 
-/** El `id` lo pone la pantalla: si se reintenta el mismo pago, la base no lo duplica. */
-export const registrarPago = (p: { id: string; creditoId: string; valor: Pesos; fecha: Fecha; medio: Medio }) =>
-  ejecutar('registrar_pago', { p_id: p.id, p_credito: p.creditoId, p_valor: p.valor, p_fecha: p.fecha, p_medio: p.medio })
-
-export const registrarVisita = (v: { id: string; creditoId: string; fecha: Fecha; resultado: ResultadoVisita }) =>
-  ejecutar('registrar_visita', { p_id: v.id, p_credito: v.creditoId, p_fecha: v.fecha, p_resultado: v.resultado })
+/** Un pago o una visita de la ruta. Las pantallas lo hacen con `cobrar`, del almacén, que lo guarda si no hay señal. */
+export const enviarCobro = (c: Cobro) =>
+  c.tipo === 'pago'
+    ? ejecutar('registrar_pago', { p_id: c.id, p_credito: c.creditoId, p_valor: c.valor, p_fecha: c.fecha, p_medio: c.medio })
+    : ejecutar('registrar_visita', { p_id: c.id, p_credito: c.creditoId, p_fecha: c.fecha, p_resultado: c.resultado })
 
 export const anularPago = (pago: string, motivo: string) => ejecutar('anular_pago', { p_pago: pago, p_motivo: motivo })
 export const validarPagos = (pagos: string[]) => ejecutar('validar_pagos', { p_pagos: pagos })

@@ -1,27 +1,28 @@
 import { Check, X } from 'lucide-react'
-import { useRef, useState } from 'react'
-import type { Ficha } from '../datos/almacen'
-import { registrarPago, registrarVisita } from '../datos/operaciones'
+import { useState } from 'react'
+import { useAlmacen, type Ficha } from '../datos/almacen'
 import type { Medio, ResultadoVisita } from '../datos/tipos'
 import { leerPesos, pesos } from '../dominio/dinero'
 import { hoy, sumarDias } from '../dominio/fechas'
-import { useAccion } from './useAccion'
 
 export const RESULTADOS: Record<ResultadoVisita, string> = { no_pago: 'No pagó', no_estaba: 'No estaba', promesa: 'Prometió pagar' }
 
 /** `completo` deja cambiar la fecha; en la ruta siempre es hoy. */
 export function RegistrarPago({ ficha: f, completo = false }: { ficha: Ficha; completo?: boolean }) {
-  const { ocupado, error, hacer } = useAccion()
+  const { cobrar } = useAlmacen()
+  const [ocupado, setOcupado] = useState(false)
   const [valor, setValor] = useState(Math.min(f.saldo, f.porCobrar || f.valorCuota))
   const [medio, setMedio] = useState<Medio>('efectivo')
   const [fecha, setFecha] = useState(hoy)
   const [sinPago, setSinPago] = useState(false)
-  // Se conserva si el envío falla: así reintentar no cobra dos veces.
-  const id = useRef(crypto.randomUUID())
   const sePasa = valor > f.saldo
 
-  const pagar = async () => {
-    if (await hacer(() => registrarPago({ id: id.current, creditoId: f.id, valor, fecha, medio }))) id.current = crypto.randomUUID()
+  // Al guardarlo, las listas cambian y este formulario se cierra o empieza de nuevo.
+  const deEste = () => ({ id: crypto.randomUUID(), creditoId: f.id, nombre: f.cliente.nombre })
+  const guardar = async (cobro: Parameters<typeof cobrar>[0]) => {
+    setOcupado(true)
+    await cobrar(cobro)
+    setOcupado(false)
   }
 
   return (
@@ -29,7 +30,7 @@ export function RegistrarPago({ ficha: f, completo = false }: { ficha: Ficha; co
       className="flex flex-wrap items-end gap-2"
       onSubmit={(e) => {
         e.preventDefault()
-        void pagar()
+        void guardar({ ...deEste(), tipo: 'pago', valor, fecha, medio })
       }}
     >
       <label>
@@ -61,7 +62,7 @@ export function RegistrarPago({ ficha: f, completo = false }: { ficha: Ficha; co
         <div role="group" aria-label="Qué pasó" className="flex w-full flex-wrap gap-2">
           {Object.entries(RESULTADOS).map(([resultado, nombre]) => (
             <button key={resultado} type="button" className="boton-borde" disabled={ocupado}
-              onClick={() => hacer(() => registrarVisita({ id: id.current, creditoId: f.id, fecha: hoy(), resultado: resultado as ResultadoVisita }))}>
+              onClick={() => guardar({ ...deEste(), tipo: 'visita', fecha: hoy(), resultado: resultado as ResultadoVisita })}>
               {nombre}
             </button>
           ))}
@@ -69,7 +70,6 @@ export function RegistrarPago({ ficha: f, completo = false }: { ficha: Ficha; co
         </div>
       )}
       {sePasa && <p role="alert" className="w-full text-sm font-medium text-mal">El saldo es {pesos(f.saldo)}. Escribe un valor menor.</p>}
-      {error && <p role="alert" className="w-full text-sm font-medium text-mal">{error}</p>}
     </form>
   )
 }

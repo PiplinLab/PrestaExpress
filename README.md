@@ -27,6 +27,23 @@ Para probar sin tocar el proyecto alojado: `npx supabase init`, `npx supabase st
 
 La primera persona de gerencia se registra en el editor SQL de Supabase: `insert into usuarios (id, nombre, rol) values ('<id de la cuenta>', '<nombre>', 'gerencia');`. Conviene apagar el registro abierto en Authentication > Sign In / Providers. Si alguien pierde el celular de los códigos, se le borra el factor desde Authentication > Users.
 
+## Cobrar sin internet
+
+El cobrador y el supervisor entran una vez con internet y abren Cobros. Desde ahí la tablet guarda la aplicación y la última lista, y se puede cobrar sin señal. Los pagos y visitas quedan en una cola en la tablet y se envían solos, en orden, cuando vuelve la conexión.
+
+- Cada cobro lleva un `id` puesto por la tablet, así que enviarlo dos veces no lo duplica.
+- Si la base no acepta un cobro, queda en rojo con el motivo hasta que alguien lo reintente o lo descarte.
+- No se puede salir con cobros sin enviar. Al salir se borran de la tablet los datos de clientes.
+- La base acepta pagos de hasta 7 días atrás: hay que conectarse antes.
+- Borrar los datos del navegador borra también los cobros sin enviar.
+- Lo demás (solicitudes, aprobaciones, cuadre) necesita internet. Gerencia y administración no guardan copia de las listas.
+
+El código está en `src/datos/local.ts`, `src/datos/almacen.tsx` y `public/sw.js`.
+
+## Publicar
+
+Está en https://prestaexpress.pages.dev (Cloudflare Pages, proyecto `prestaexpress`), conectada a la base de pruebas. No se actualiza sola: hay que compilar con las variables de `.env.example` y subir `dist/`, por ejemplo con `npx wrangler pages deploy dist --project-name prestaexpress --branch main`.
+
 ## Dónde está cada cosa
 
 | Carpeta | Contenido |

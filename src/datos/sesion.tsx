@@ -1,7 +1,8 @@
 import type { Session } from '@supabase/supabase-js'
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { esOficina } from '../dominio/roles'
-import { pedir, supabase, textoDe } from './supabase'
+import { guardarUsuario, leerCobros, olvidar, usuarioGuardado } from './local'
+import { aFalla, LUGAR_SESION, pedir, supabase } from './supabase'
 import type { Usuario } from './tipos'
 
 export type EstadoSesion =
@@ -27,6 +28,12 @@ async function averiguar(sesion: Session): Promise<EstadoSesion> {
   return { paso: 'dentro', usuario }
 }
 
+/** Quien ya había entrado en esta tablet y puede seguir cobrando sin internet. */
+function entradaSinRed(): EstadoSesion | null {
+  const usuario = usuarioGuardado()
+  return usuario && localStorage.getItem(LUGAR_SESION) ? { paso: 'dentro', usuario } : null
+}
+
 const Contexto = createContext<{ estado: EstadoSesion; revisar: () => void } | null>(null)
 
 export function ProveedorSesion({ children }: { children: ReactNode }) {
@@ -34,17 +41,40 @@ export function ProveedorSesion({ children }: { children: ReactNode }) {
   const [estado, setEstado] = useState<EstadoSesion>({ paso: 'cargando' })
   const [intento, setIntento] = useState(0)
 
-  useEffect(() => supabase.auth.onAuthStateChange((_, s) => setSesion(s)).data.subscription.unsubscribe, [])
+  useEffect(() => {
+    // Sin red, la librería tarda medio minuto en rendirse antes de avisar.
+    const espera = setTimeout(() => setEstado((e) => (e.paso === 'cargando' ? (entradaSinRed() ?? e) : e)), navigator.onLine ? 5000 : 0)
+    const { subscription } = supabase.auth.onAuthStateChange((_, s) => setSesion(s)).data
+    return () => {
+      clearTimeout(espera)
+      subscription.unsubscribe()
+    }
+  }, [])
 
   // Renovar el pase cada hora no debe volver a revisar nada: solo importa quién es.
   const persona = sesion?.user.id
   useEffect(() => {
     if (sesion === undefined) return
-    if (sesion === null) return setEstado({ paso: 'fuera' })
+    if (sesion === null) {
+      // Con la sesión todavía guardada, es que no se pudo renovar por falta de red.
+      const sinRed = entradaSinRed()
+      if (!sinRed) olvidar()
+      return setEstado(sinRed ?? { paso: 'fuera' })
+    }
     let vigente = true
     averiguar(sesion).then(
-      (e) => vigente && setEstado(e),
-      (e) => vigente && setEstado({ paso: 'error', mensaje: textoDe(e) }),
+      (e) => {
+        if (!vigente) return
+        if (e.paso === 'dentro' && !esOficina(e.usuario.rol)) guardarUsuario(e.usuario)
+        else olvidar()
+        setEstado(e)
+      },
+      (e) => {
+        if (!vigente) return
+        const falla = aFalla(e)
+        const sinRed = falla.tipo === 'red' && usuarioGuardado()?.id === sesion.user.id ? entradaSinRed() : null
+        setEstado(sinRed ?? { paso: 'error', mensaje: falla.message })
+      },
     )
     return () => {
       vigente = false
@@ -69,4 +99,9 @@ export function useUsuario() {
   return estado.usuario
 }
 
-export const salir = () => supabase.auth.signOut({ scope: 'local' })
+/** Devuelve falso si hay cobros sin enviar: saliendo se podrían olvidar. */
+export async function salir(usuario?: string): Promise<boolean> {
+  if (usuario && leerCobros(usuario).some((c) => c.estado !== 'enviado')) return false
+  await supabase.auth.signOut({ scope: 'local' })
+  return true
+}

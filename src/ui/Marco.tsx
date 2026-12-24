@@ -1,14 +1,16 @@
 import { ClipboardList, HandCoins, House, LogOut, Scale, Settings, Users, WalletCards } from 'lucide-react'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { salir, useUsuario } from '../datos/sesion'
 import { esOficina, ROLES } from '../dominio/roles'
+import { SinEnviar } from './SinEnviar'
 
 const PRUEBAS = import.meta.env.VITE_PRODUCCION !== 'si'
 
 export function Marco() {
   const { pathname } = useLocation()
   const usuario = useUsuario()
+  const [faltaEnviar, setFaltaEnviar] = useState(false)
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [pathname])
@@ -56,9 +58,10 @@ export function Marco() {
           <span className="text-suave">{ROLES[usuario.rol]}</span>
         </Link>
         {usuario.rol === 'gerencia' && <Link to="/ajustes" className="boton px-3 hover:bg-linea"><Settings size={18} aria-hidden /> Ajustes</Link>}
-        <button className="boton px-3 hover:bg-linea" onClick={salir}><LogOut size={18} aria-hidden /> Salir</button>
+        <button className="boton px-3 hover:bg-linea" onClick={() => void salir(usuario.id).then((bien) => setFaltaEnviar(!bien))}><LogOut size={18} aria-hidden /> Salir</button>
       </div>
       <main className="mx-auto max-w-6xl px-4 pt-4 pb-6 md:px-8">
+        <SinEnviar avisar={faltaEnviar} />
         <Outlet />
       </main>
     </div>
