@@ -1,5 +1,8 @@
-import type { ReactNode } from 'react'
+import { LoaderCircle, TriangleAlert } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import type { EstadoCredito } from '../dominio/credito'
+import type { Pesos } from '../dominio/dinero'
+import { EntradaPesos } from './EntradaPesos'
 
 export function Titulo({ children, detalle, accion }: { children: ReactNode; detalle?: ReactNode; accion?: ReactNode }) {
   return (
@@ -15,7 +18,7 @@ export function Titulo({ children, detalle, accion }: { children: ReactNode; det
 
 const estados: Record<EstadoCredito, { texto: string; clase: string }> = {
   al_dia: { texto: 'Al día', clase: 'bg-bien-fondo text-bien' },
-  en_mora: { texto: 'En mora', clase: 'bg-ojo-fondo text-ojo' },
+  atrasado: { texto: 'Atrasado', clase: 'bg-ojo-fondo text-ojo' },
   vencido: { texto: 'Vencido', clase: 'bg-mal-fondo text-mal' },
   pagado: { texto: 'Pagado', clase: 'bg-fondo text-suave' },
 }
@@ -44,6 +47,66 @@ export function Campo({ etiqueta, ayuda, children }: { etiqueta: string; ayuda?:
   )
 }
 
+/** Casilla de dinero: se escribe con números y se ve con puntos. */
+export function CampoPesos({ etiqueta, valor, alCambiar }: { etiqueta: string; valor: Pesos; alCambiar: (v: Pesos) => void }) {
+  return (
+    <Campo etiqueta={etiqueta}>
+      <EntradaPesos className="campo text-right text-lg font-semibold" valor={valor} alCambiar={alCambiar} />
+    </Campo>
+  )
+}
+
 export const Vacio = ({ children }: { children: ReactNode }) => (
   <p className="panel p-8 text-center text-suave">{children}</p>
 )
+
+export const Aviso = ({ children }: { children: ReactNode }) => (
+  <p role="alert" className="mt-4 flex gap-3 rounded-lg bg-mal-fondo p-4 font-medium text-mal">
+    <TriangleAlert className="shrink-0" aria-hidden />
+    <span>{children}</span>
+  </p>
+)
+
+export const Cargando = () => (
+  <p role="status" className="flex min-h-60 items-center justify-center gap-3 text-suave">
+    <LoaderCircle className="animate-spin" aria-hidden /> Cargando
+  </p>
+)
+
+export const ErrorDeCarga = ({ mensaje, reintentar }: { mensaje: string; reintentar: () => void }) => (
+  <div className="mx-auto max-w-lg p-6">
+    <Aviso>{mensaje}</Aviso>
+    <button className="boton-principal mt-4" onClick={reintentar}>Reintentar</button>
+  </div>
+)
+
+type PropsMotivo = {
+  boton: ReactNode
+  /** Lo que se va a hacer, para confirmarlo con el motivo escrito. */
+  confirmar: string
+  ocupado: boolean
+  alConfirmar: (motivo: string) => void
+}
+
+/** Botón para acciones que quedan en el historial: abre una casilla y pide el motivo. */
+export function ConMotivo({ boton, confirmar, ocupado, alConfirmar }: PropsMotivo) {
+  const [abierto, setAbierto] = useState(false)
+  const [motivo, setMotivo] = useState('')
+  if (!abierto) return <button type="button" className="boton-borde" onClick={() => setAbierto(true)}>{boton}</button>
+  return (
+    <form
+      className="flex w-full flex-wrap items-end gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        alConfirmar(motivo.trim())
+      }}
+    >
+      <label className="min-w-52 flex-1">
+        <span className="mb-1 block text-sm text-suave">Motivo</span>
+        <input className="campo" autoFocus required minLength={3} value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+      </label>
+      <button className="boton-principal" disabled={ocupado || motivo.trim().length < 3}>{confirmar}</button>
+      <button type="button" className="boton-borde" onClick={() => setAbierto(false)}>Cancelar</button>
+    </form>
+  )
+}

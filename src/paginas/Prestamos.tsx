@@ -16,8 +16,8 @@ export function Prestamos() {
   const visibles = fichas.filter(
     (f) =>
       (!zona || f.zona.id === zona) &&
-      (!estado || f.situacion.estado === estado) &&
-      coincide(busqueda, f.cliente.nombre, f.cliente.codigo, f.cliente.documento),
+      (!estado || f.estado === estado) &&
+      coincide(busqueda, f.cliente.nombre, f.codigo, f.cliente.cedula),
   )
 
   return (
@@ -32,14 +32,14 @@ export function Prestamos() {
         <select className="campo" aria-label="Estado" value={estado} onChange={(e) => setEstado(e.target.value as EstadoCredito | '')}>
           <option value="">Todos los estados</option>
           <option value="al_dia">Al día</option>
-          <option value="en_mora">En mora</option>
+          <option value="atrasado">Atrasado</option>
           <option value="vencido">Vencido</option>
           <option value="pagado">Pagado</option>
         </select>
       </div>
 
       {visibles.length === 0 ? (
-        <Vacio>Ningún préstamo coincide con los filtros.</Vacio>
+        <Vacio>{fichas.length === 0 ? 'Todavía no hay préstamos.' : 'Ningún préstamo coincide con los filtros.'}</Vacio>
       ) : (
         <div className="panel overflow-x-auto">
           <table className="w-full text-left whitespace-nowrap">
@@ -55,17 +55,17 @@ export function Prestamos() {
                 <tr key={f.id} className="hover:bg-fondo">
                   <td className="px-4 py-3">
                     <Link to={`/prestamos/${f.id}`} className="font-semibold underline-offset-4 hover:underline">{f.cliente.nombre}</Link>
-                    <span className="block text-sm text-suave">Código {f.cliente.codigo}</span>
+                    <span className="block text-sm text-suave">Código {f.codigo}</span>
                   </td>
                   <td className="px-4 py-3">{f.zona.nombre}</td>
-                  <td className="px-4 py-3 text-right">{pesos(f.condiciones.capital)}</td>
+                  <td className="px-4 py-3 text-right">{pesos(f.capital)}</td>
                   <td className="px-4 py-3 text-right">
-                    {pesos(f.plan.valorCuota)}
-                    <span className="block text-sm text-suave">{FRECUENCIAS[f.condiciones.frecuencia].nombre}</span>
+                    {pesos(f.valorCuota)}
+                    <span className="block text-sm text-suave">{FRECUENCIAS[f.frecuencia].nombre}</span>
                   </td>
-                  <td className="px-4 py-3 text-right font-semibold">{pesos(f.situacion.saldo)}</td>
-                  <td className="px-4 py-3">{fechaCorta(f.plan.cuotas.at(-1)!.vence)}</td>
-                  <td className="px-4 py-3"><Estado valor={f.situacion.estado} /></td>
+                  <td className="px-4 py-3 text-right font-semibold">{pesos(f.saldo)}</td>
+                  <td className="px-4 py-3">{f.termina ? fechaCorta(f.termina) : 'Sin plazo'}</td>
+                  <td className="px-4 py-3"><Estado valor={f.estado} />{f.enRecuperacion && <span className="block text-sm text-suave">En recuperación</span>}</td>
                 </tr>
               ))}
             </tbody>
