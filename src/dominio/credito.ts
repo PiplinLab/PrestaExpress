@@ -52,7 +52,7 @@ export function crearPlan(c: DatosPlan, desembolso: Fecha): Plan {
 
 /**
  * Tasa efectiva anual real del plan (0.25 es 25 % E.A.): la que iguala lo
- * entregado con lo que se va recibiendo. Es la que se compara con la usura.
+ * entregado con lo que se va recibiendo.
  */
 export function tasaEfectivaAnual(capital: Pesos, plan: Plan, desembolso: Fecha): number {
   if (plan.interes === 0) return 0

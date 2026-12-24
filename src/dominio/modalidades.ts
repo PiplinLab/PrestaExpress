@@ -1,4 +1,4 @@
-/** Los topes de usura cambian cada mes: gerencia los registra en Ajustes. */
+/** Clases de crédito que distingue la Superintendencia Financiera. */
 export const MODALIDADES = {
   consumo: 'Consumo y ordinario',
   bajo_monto: 'Consumo de bajo monto',

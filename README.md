@@ -48,7 +48,7 @@ Está en https://prestaexpress.pages.dev (Cloudflare Pages, proyecto `prestaexpr
 
 | Carpeta | Contenido |
 | --- | --- |
-| `src/dominio` | Reglas del negocio sin pantalla: cuotas, mora, tasa efectiva anual, topes y fechas |
+| `src/dominio` | Reglas del negocio sin pantalla: cuotas, mora, tasa efectiva anual y fechas |
 | `src/datos` | Sesión, conexión con Supabase, consultas y operaciones |
 | `src/paginas` | Una pantalla por archivo |
 | `src/ui` | Piezas compartidas: menú, firma y campos |
@@ -64,7 +64,7 @@ Las listas salen de una sola consulta, `tablero()`, que cada pantalla lee con `u
 - Saldo, atraso y mora se calculan a partir de los pagos; nunca se escriben a mano.
 - Un pago no se edita ni se borra: se anula y queda en el historial.
 - "Hoy" es siempre la fecha de Colombia.
-- La solicitud no avanza si la tasa efectiva anual supera el tope de usura de la modalidad.
+- El negocio decide el interés. La solicitud muestra la tasa efectiva anual, pero no la compara con el tope de usura.
 - Ningún dato real de clientes entra al repositorio, ni siquiera en pruebas.
 
 ## Base de datos
@@ -89,7 +89,7 @@ Hay tres tipos de crédito: `cuotas` (capital más interés), `solo_interes` (el
 - Un día no se cierra si faltan pagos por validar.
 - El cálculo de cuotas y tasa existe en `src/dominio/credito.ts` y en SQL. Si cambia uno hay que cambiar el otro; las pruebas los comparan.
 - Las migraciones de `supabase/migrations` ya están instaladas: no se editan, cada cambio va en un archivo nuevo.
-- El tope de usura se registra cada mes en Ajustes (`topes_tasa`). Sin tope vigente no se aprueban ni entregan créditos, y limita también la mora.
+- La tabla `topes_tasa` solo limita la mora, que está apagada. Para activarla hay que registrar ahí el tope de cada mes.
 
 ## Por definir
 

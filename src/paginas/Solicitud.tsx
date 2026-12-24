@@ -7,7 +7,7 @@ import { calcular, diariaDeMensual, FRECUENCIAS, type Frecuencia } from '../domi
 import { pesos } from '../dominio/dinero'
 import { fechaCorta, hoy } from '../dominio/fechas'
 import { CORTO, LARGO } from '../dominio/formato'
-import { MODALIDADES, type Modalidad } from '../dominio/usura'
+import { MODALIDADES, type Modalidad } from '../dominio/modalidades'
 import { Firma } from '../ui/Firma'
 import { EntradaPesos } from '../ui/EntradaPesos'
 import { FormatoPersona } from '../ui/FormatoPersona'
@@ -28,15 +28,15 @@ type Hoja = Omit<SolicitudNueva, 'codeudor' | 'plazoDias'> & {
 
 const vacia = (): Hoja => ({
   id: crypto.randomUUID(), clase: 'nuevo', renuevaId: '', zonaId: '', deudor: {}, codeudor: {}, sinCodeudor: false,
-  tipo: 'cuotas', capital: 0, tasaDiaria: diariaDeMensual(0.01), plazoDias: 45, frecuencia: 'diario', modalidad: 'consumo',
+  tipo: 'cuotas', capital: 0, tasaDiaria: 0, plazoDias: 45, frecuencia: 'diario', modalidad: 'consumo',
   firmaDeudor: '', firmaCodeudor: '', autorizaDatos: false,
 })
 
 export function Solicitud() {
-  const { zonas, fichas, topes } = useAlmacen()
+  const { zonas, fichas } = useAlmacen()
   const { ocupado, error, hacer } = useAccion()
   const [s, setS] = useState(vacia)
-  const [mensual, setMensual] = useState('1')
+  const [mensual, setMensual] = useState('')
   const [enviada, setEnviada] = useState(false)
   const poner = (cambio: Partial<Hoja>) => setS((x) => ({ ...x, ...cambio }))
 
@@ -52,9 +52,7 @@ export function Solicitud() {
     tasaDiaria: acuerdo ? 0 : s.tasaDiaria,
     plazoDias: s.tipo === 'solo_interes' ? null : s.plazoDias,
   }
-  const calculo = condiciones.capital > 0 ? calcular(condiciones) : null
-  const tope = topes[s.modalidad]
-  const pasada = calculo !== null && tope !== undefined && calculo.tasaEA > tope
+  const calculo = condiciones.capital > 0 && (acuerdo || mensual !== '') ? calcular(condiciones) : null
   const noAlcanza = renueva && !acuerdo && anterior !== undefined && s.capital > 0 && s.capital <= saldo
   const debeMucho = !acuerdo && anterior !== undefined && saldo >= anterior.capital
   const mismaCedula = !s.sinCodeudor && !!s.deudor.cedula && s.deudor.cedula === s.codeudor.cedula
@@ -73,7 +71,7 @@ export function Solicitud() {
   }
   const otra = () => {
     setS(vacia())
-    setMensual('1')
+    setMensual('')
     setEnviada(false)
     window.scrollTo(0, 0)
   }
@@ -187,7 +185,7 @@ export function Solicitud() {
                 {calculo.cantidad !== null && <Dato nombre="Número de cuotas">{calculo.cantidad}</Dato>}
                 {calculo.total !== null && <Dato nombre="Total a pagar">{pesos(calculo.total)}</Dato>}
                 {calculo.total === null && <Dato nombre="Capital">Baja cuando abone</Dato>}
-                <Dato nombre="Tasa efectiva anual">{porcentaje(calculo.tasaEA)}{tope !== undefined && `, tope ${porcentaje(tope)}`}</Dato>
+                <Dato nombre="Tasa efectiva anual">{porcentaje(calculo.tasaEA)}</Dato>
                 {anterior && !acuerdo && (
                   <>
                     <Dato nombre="Saldo anterior">{pesos(saldo)}</Dato>
@@ -197,8 +195,6 @@ export function Solicitud() {
                 )}
               </dl>
             )}
-            {pasada && <Aviso>Esta tasa supera el tope de usura de la modalidad. Baja el interés para continuar.</Aviso>}
-            {tope === undefined && <Aviso>Falta el tope de usura de este mes. Puedes registrar la solicitud, pero no se podrá aprobar hasta que gerencia lo ponga en Ajustes.</Aviso>}
             {debeMucho && <Aviso>Solo se renueva cuando el saldo es menor al monto prestado. Puedes hacer un acuerdo de pago.</Aviso>}
             {noAlcanza && <Aviso>El valor debe ser mayor que el saldo anterior de {pesos(saldo)}.</Aviso>}
           </fieldset>
@@ -228,7 +224,7 @@ export function Solicitud() {
           {!enviada && (
             <div className="no-imprimir mt-8 flex flex-wrap items-center justify-end gap-4 border-t border-linea pt-5">
               {faltaFirma && <p className="text-suave">Faltan firmas.</p>}
-              <button className="boton-principal" disabled={!calculo || pasada || noAlcanza || debeMucho || mismaCedula || faltaFirma}>{ocupado ? 'Guardando' : 'Registrar solicitud'}</button>
+              <button className="boton-principal" disabled={!calculo || noAlcanza || debeMucho || mismaCedula || faltaFirma}>{ocupado ? 'Guardando' : 'Registrar solicitud'}</button>
             </div>
           )}
         </fieldset>

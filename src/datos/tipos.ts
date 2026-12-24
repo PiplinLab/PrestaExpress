@@ -1,7 +1,7 @@
 import type { Frecuencia } from '../dominio/credito'
 import type { Pesos } from '../dominio/dinero'
 import type { Fecha } from '../dominio/fechas'
-import type { Modalidad } from '../dominio/usura'
+import type { Modalidad } from '../dominio/modalidades'
 
 export type Rol = 'gerencia' | 'administracion' | 'supervisor' | 'cobrador'
 export type Usuario = { id: string; nombre: string; rol: Rol }
@@ -75,8 +75,6 @@ export type Solicitud = Condiciones & {
 
 export type Tablero = {
   zonas: Zona[]
-  /** Tope de usura vigente hoy por modalidad. Falta la modalidad si nadie lo registró. */
-  topes: Partial<Record<Modalidad, number>>
   creditos: Credito[]
   solicitudes: Solicitud[]
 }

@@ -11,7 +11,7 @@ import { pesos } from '../dominio/dinero'
 import { fechaCorta } from '../dominio/fechas'
 import { CORTO, LARGO, type CampoFormato } from '../dominio/formato'
 import { esOficina } from '../dominio/roles'
-import { MODALIDADES } from '../dominio/usura'
+import { MODALIDADES } from '../dominio/modalidades'
 import { Aviso, ConMotivo, Dato, Titulo, Vacio } from '../ui/piezas'
 import { porcentaje } from '../ui/porcentaje'
 import { useAccion } from '../ui/useAccion'
@@ -44,13 +44,11 @@ export function Solicitudes() {
 }
 
 function Tarjeta({ solicitud: s }: { solicitud: Solicitud }) {
-  const { fichas, zonas, topes } = useAlmacen()
+  const { fichas, zonas } = useAlmacen()
   const { rol } = useUsuario()
   const { ocupado, error, hacer } = useAccion()
   const [confirmar, setConfirmar] = useState(false)
   const calculo = calcular(s)
-  const tope = topes[s.modalidad]
-  const pasada = tope !== undefined && calculo.tasaEA > tope
   const anterior = s.renuevaId ? fichas.find((f) => f.id === s.renuevaId) : undefined
   const abierta = s.estado === 'pendiente' || s.estado === 'aprobada'
   const recibe = s.capital - (anterior?.saldo ?? 0)
@@ -76,7 +74,7 @@ function Tarjeta({ solicitud: s }: { solicitud: Solicitud }) {
           <dl className="mt-4 grid grid-cols-2 gap-4 md:grid-cols-4">
             <Dato nombre={s.tipo === 'solo_interes' ? 'Interés de cada pago' : 'Cuota'}>{pesos(calculo.cuota)} {FRECUENCIAS[s.frecuencia].nombre.toLowerCase()}</Dato>
             <Dato nombre="Tipo y plazo">{TIPOS[s.tipo]}{s.plazoDias && `, ${s.plazoDias} días`}</Dato>
-            <Dato nombre="Tasa efectiva anual">{porcentaje(calculo.tasaEA)}{tope !== undefined && `, tope ${porcentaje(tope)}`}<span className="block text-sm font-normal text-suave">{MODALIDADES[s.modalidad]}</span></Dato>
+            <Dato nombre="Tasa efectiva anual">{porcentaje(calculo.tasaEA)}<span className="block text-sm font-normal text-suave">{MODALIDADES[s.modalidad]}</span></Dato>
             <Dato nombre="Codeudor">{s.codeudor ?? 'Sin codeudor'}</Dato>
             {anterior && <Dato nombre="Saldo anterior">{pesos(anterior.saldo)}</Dato>}
             {anterior && s.tipo !== 'acuerdo' && <Dato nombre="Valor que se entrega">{pesos(Math.max(0, recibe))}</Dato>}
@@ -86,13 +84,11 @@ function Tarjeta({ solicitud: s }: { solicitud: Solicitud }) {
               {d.delCliente ? 'El cliente' : 'El codeudor'} ya debe {pesos(d.saldo)} en el crédito {d.codigo}{d.otraZona && ', de otra ruta'}.
             </Aviso>
           ))}
-          {tope === undefined && <Aviso>Falta registrar el tope de usura de este mes. Sin él no se puede aprobar ni entregar.</Aviso>}
-          {pasada && <Aviso>La tasa supera el tope de usura. No se puede aprobar.</Aviso>}
           <Papel solicitud={s} verFirmas={esOficina(rol)} />
           {error && <Aviso>{error}</Aviso>}
 
           <div className="mt-4 flex flex-wrap gap-2">
-            {s.estado === 'pendiente' && rol === 'gerencia' && !pasada && tope !== undefined && (s.codeudor
+            {s.estado === 'pendiente' && rol === 'gerencia' && (s.codeudor
               ? <button className="boton-principal" disabled={ocupado} onClick={() => aprobar('')}>Aprobar</button>
               : <ConMotivo boton="Aprobar sin codeudor" confirmar="Aprobar" ocupado={ocupado} alConfirmar={aprobar} />)}
             {s.estado === 'aprobada' && esOficina(rol) && (confirmar ? (

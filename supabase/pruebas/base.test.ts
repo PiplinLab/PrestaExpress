@@ -190,9 +190,10 @@ describe('solicitud y entrega', () => {
     expect(rows).toEqual([{ nombre: 'Nombre Original', firmado: 'Nombre Distinto' }])
   })
 
-  it('no aprueba por encima del tope de usura', async () => {
-    const id = await solicitar(cobrador, zona1, { tasa: 0.005 })
-    await expect(como(db, gerente)('select aprobar_solicitud($1)', [id])).rejects.toThrow('supera el tope de usura')
+  it.each([0.2, 0.3, 1])('el negocio decide el interés: %d mensual', async (mensual) => {
+    const credito = await entregar(zona1, { capital: 500_000, tasa: Number((mensual / 30).toFixed(10)), plazo: 30 })
+    const { rows } = await db.query('select sum(valor)::int as total from cuotas where credito_id = $1', [credito])
+    expect(rows).toEqual([{ total: 500_000 * (1 + mensual) }])
   })
 
   it('sin fiador solo aprueba gerencia dejando el motivo', async () => {
@@ -254,12 +255,6 @@ describe('tipos de crédito', () => {
     const credito = await entregar(zona1, { tipo: 'solo_interes', capital: 1_000_000, tasa: 0.05 / 30, frecuencia: 'mensual', modalidad: 'popular_urbano' })
     await envejecer(credito, 30)
     expect(await situacion(credito)).toMatchObject({ saldo_interes: 50_000 })
-  })
-
-  it('el 5 % mensual de solo interés pasa en popular productivo y no en consumo', async () => {
-    const base = { tipo: 'solo_interes', tasa: 0.05 / 30, frecuencia: 'mensual' }
-    await entregar(zona1, { ...base, modalidad: 'popular_urbano' })
-    await expect(entregar(zona1, base)).rejects.toThrow('supera el tope de usura')
   })
 })
 

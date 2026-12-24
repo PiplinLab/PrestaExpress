@@ -3,11 +3,8 @@ import { useAlmacen } from '../datos/almacen'
 import { darAcceso } from '../datos/operaciones'
 import { pedir, supabase, textoDe } from '../datos/supabase'
 import type { Rol } from '../datos/tipos'
-import { hoy, type Fecha } from '../dominio/fechas'
 import { esOficina, ROLES } from '../dominio/roles'
-import { MODALIDADES, type Modalidad } from '../dominio/usura'
 import { Aviso, Campo, Titulo } from '../ui/piezas'
-import { porcentaje } from '../ui/porcentaje'
 import { useAccion } from '../ui/useAccion'
 
 export function Ajustes() {
@@ -15,7 +12,6 @@ export function Ajustes() {
     <>
       <Titulo>Ajustes</Titulo>
       <div className="space-y-6">
-        <Topes />
         <Zonas />
         <Accesos />
       </div>
@@ -30,72 +26,6 @@ function useConsulta<T>(consulta: () => Promise<T>) {
   const traer = useCallback(() => consulta().then(setDatos, (e) => setFalla(textoDe(e))), [consulta])
   useEffect(() => void traer(), [traer])
   return { datos, falla, traer }
-}
-
-const MESES = new Intl.DateTimeFormat('es-CO', { month: 'long', year: 'numeric', timeZone: 'UTC' })
-const nombreMes = (mes: string) => MESES.format(Date.parse(`${mes}-01T00:00:00Z`))
-const ultimoDia = (mes: string): Fecha => {
-  const [a, m] = mes.split('-').map(Number)
-  return new Date(Date.UTC(a!, m!, 0)).toISOString().slice(0, 10)
-}
-const siguiente = (mes: string) => {
-  const [a, m] = mes.split('-').map(Number)
-  return new Date(Date.UTC(a!, m!, 1)).toISOString().slice(0, 7)
-}
-
-type Tope = { modalidad: Modalidad; desde: Fecha; hasta: Fecha; tope: number; fuente: string }
-const traerTopes = () => pedir(supabase.from('topes_tasa').select('*').gte('hasta', `${hoy().slice(0, 7)}-01`).order('desde').returns<Tope[]>())
-
-function Topes() {
-  const { datos: topes, falla, traer } = useConsulta(traerTopes)
-  const { ocupado, error, hacer } = useAccion()
-  const actual = hoy().slice(0, 7)
-  const falta = [actual, siguiente(actual)].find((mes) => topes && !topes.some((t) => t.desde <= `${mes}-01` && t.hasta >= ultimoDia(mes)))
-
-  const guardar = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault()
-    const f = new FormData(e.currentTarget)
-    const filas = Object.keys(MODALIDADES).map((modalidad) => ({
-      modalidad, desde: `${falta}-01`, hasta: ultimoDia(falta!), fuente: String(f.get('fuente')).trim(),
-      tope: Number((Number(f.get(modalidad)) / 100).toFixed(4)),
-    }))
-    void hacer(() => pedir(supabase.from('topes_tasa').insert(filas))).then((ok) => void (ok && traer()))
-  }
-
-  return (
-    <section className="panel p-5">
-      <h2 className="text-lg font-bold">Topes de usura</h2>
-      <p className="mt-1 text-suave">La Superintendencia Financiera los cambia cada mes. Sin el tope del mes no se puede aprobar ni entregar créditos.</p>
-      {falla && <Aviso>{falla}</Aviso>}
-      {topes && topes.length > 0 && (
-        <ul className="mt-4 divide-y divide-linea border-y border-linea">
-          {topes.map((t) => (
-            <li key={t.modalidad + t.desde} className="flex flex-wrap justify-between gap-x-4 py-2">
-              <span>{MODALIDADES[t.modalidad]} <span className="text-suave">{nombreMes(t.desde.slice(0, 7))}</span></span>
-              <strong>{porcentaje(t.tope)}</strong>
-            </li>
-          ))}
-        </ul>
-      )}
-      {falta && (
-        <form key={falta} onSubmit={guardar} className="mt-5">
-          <h3 className="mb-3 font-bold">Registrar {nombreMes(falta)}</h3>
-          <div className="grid gap-3 md:grid-cols-4">
-            {Object.entries(MODALIDADES).map(([k, nombre]) => (
-              <Campo key={k} etiqueta={`${nombre} (%)`}>
-                <input name={k} type="number" min="1" max="300" step="0.01" required className="campo" />
-              </Campo>
-            ))}
-          </div>
-          <div className="mt-3 flex flex-wrap items-end gap-3">
-            <div className="min-w-60 flex-1"><Campo etiqueta="Número de la resolución"><input name="fuente" required className="campo" placeholder="Resolución ... de ..." /></Campo></div>
-            <button className="boton-principal" disabled={ocupado}>Guardar topes</button>
-          </div>
-        </form>
-      )}
-      {error && <Aviso>{error}</Aviso>}
-    </section>
-  )
 }
 
 function Zonas() {
