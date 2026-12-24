@@ -56,6 +56,9 @@ create policy ver on public.usuarios for select to authenticated
 create policy ver on public.usuario_zona for select to authenticated
   using (usuario_id = (select auth.uid()) or (select privado.mi_rol()) in ('gerencia', 'administracion'));
 create policy ver on public.topes_tasa for select to authenticated using ((select privado.mi_rol()) is not null);
+create policy ver on public.ajustes for select to authenticated using ((select privado.mi_rol()) is not null);
+create policy ver on public.creditos_historicos for select to authenticated
+  using ((select privado.mi_rol()) in ('gerencia', 'administracion'));
 create policy ver on public.personas for select to authenticated using (id in (select privado.mis_personas()));
 create policy ver on public.solicitudes for select to authenticated using (zona_id in (select privado.mis_zonas()));
 create policy ver on public.creditos for select to authenticated using (zona_id in (select privado.mis_zonas()));
@@ -78,6 +81,9 @@ create policy ver on public.auditoria for select to authenticated using ((select
 -- Configuración que gerencia sí edita directo. Todo queda en la auditoría.
 grant insert, update on public.zonas, public.usuarios, public.topes_tasa to authenticated;
 grant insert, delete on public.usuario_zona to authenticated;
+grant update (mora_activa, mora_parte_cobrador) on public.ajustes to authenticated;
+create policy editar on public.ajustes for update to authenticated
+  using ((select privado.mi_rol()) = 'gerencia') with check ((select privado.mi_rol()) = 'gerencia');
 create policy crear on public.zonas for insert to authenticated with check ((select privado.mi_rol()) = 'gerencia');
 create policy editar on public.zonas for update to authenticated
   using ((select privado.mi_rol()) = 'gerencia') with check ((select privado.mi_rol()) = 'gerencia');
@@ -112,7 +118,7 @@ end $$;
 do $$
 declare t text;
 begin
-  foreach t in array array['zonas', 'usuarios', 'usuario_zona', 'personas', 'topes_tasa', 'solicitudes', 'creditos',
+  foreach t in array array['ajustes', 'creditos_historicos', 'zonas', 'usuarios', 'usuario_zona', 'personas', 'topes_tasa', 'solicitudes', 'creditos',
     'condiciones', 'pagos', 'pago_validaciones', 'pago_anulaciones', 'visitas', 'cuadres', 'movimientos_caja', 'documentos', 'autorizaciones'] loop
     execute format('create trigger auditar after insert or update or delete on public.%I for each row execute function privado.auditar()', t);
   end loop;

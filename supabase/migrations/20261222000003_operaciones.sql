@@ -34,6 +34,20 @@ begin
   end if;
 end $$;
 
+-- Día de caja de un pago. Si el cuadre de ese día ya se cerró, el dinero entra al
+-- de hoy, y si el de hoy también está cerrado, al de mañana. Así un pago tomado
+-- sin señal nunca se pierde ni cambia un cuadre cerrado.
+create function privado.dia_de_caja(p_zona uuid, p_fecha date) returns date
+language plpgsql set search_path = '' as $$
+declare v_dia date;
+begin
+  for v_dia in select distinct d from unnest(array[p_fecha, privado.hoy(), privado.hoy() + 1]) d order by d loop
+    perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(p_zona::text || v_dia::text, 0));
+    if not exists (select 1 from public.cuadres where zona_id = p_zona and fecha = v_dia) then return v_dia; end if;
+  end loop;
+  raise exception 'No hay un cuadre abierto para recibir este pago';
+end $$;
+
 ---------------------------------------------------------------- cálculo
 
 create function privado.dias(p_frecuencia public.frecuencia) returns int
@@ -227,15 +241,20 @@ begin
   return v_ea;
 end $$;
 
-create function public.aprobar_solicitud(p_solicitud uuid) returns void
+create function public.aprobar_solicitud(p_solicitud uuid, p_motivo_sin_fiador text default null) returns void
 language plpgsql security definer set search_path = '' as $$
 declare s public.solicitudes;
 begin
   perform privado.exigir_rol('gerencia');
   select * into s from public.solicitudes where id = p_solicitud for update;
   if s.id is null or s.estado <> 'pendiente' then raise exception 'La solicitud no existe o ya se decidió'; end if;
+  if s.codeudor_id is null and length(trim(coalesce(p_motivo_sin_fiador, ''))) < 3 then
+    raise exception 'Falta el fiador. Para aprobar sin él, escribe el motivo';
+  end if;
   perform privado.exigir_tasa_legal(s);
-  update public.solicitudes set estado = 'aprobada', decidida_por = auth.uid(), decidida_en = now() where id = s.id;
+  update public.solicitudes set estado = 'aprobada', decidida_por = auth.uid(), decidida_en = now(),
+    motivo_sin_fiador = case when s.codeudor_id is null then trim(p_motivo_sin_fiador) end
+  where id = s.id;
 end $$;
 
 create function public.rechazar_solicitud(p_solicitud uuid, p_motivo text) returns void
@@ -252,17 +271,19 @@ end $$;
 -- Reparte un valor entre mora, interés y capital, y lo guarda. Cada cuota
 -- cubre primero su interés y luego su capital, de la más antigua a la más nueva.
 create function privado.guardar_pago(
-  p_id uuid, p_credito uuid, p_valor bigint, p_mora bigint, p_fecha date, p_medio text, p_nota text
+  p_id uuid, p_credito uuid, p_valor bigint, p_mora bigint, p_fecha date, p_fecha_caja date, p_medio text, p_nota text
 ) returns void
 language plpgsql set search_path = '' as $$
-declare s record; k public.condiciones; v_abono bigint := p_valor - p_mora; v_cubierto bigint; v_interes bigint; v_maxima bigint;
+declare s record; k public.condiciones; a public.ajustes; v_abono bigint := p_valor - p_mora; v_cubierto bigint; v_interes bigint; v_maxima bigint;
 begin
   if p_valor is null or p_mora is null or p_valor <= 0 or p_mora < 0 or v_abono < 0 then raise exception 'Revisa el valor del pago'; end if;
   select * into s from privado.situacion(p_credito, p_fecha);
   select * into k from public.condiciones where credito_id = p_credito;
   if v_abono > s.saldo_capital + s.saldo_interes then raise exception 'El pago supera el saldo del crédito'; end if;
 
+  select * into a from public.ajustes;
   if p_mora > 0 then
+    if not a.mora_activa then raise exception 'El cobro de mora está desactivado'; end if;
     -- El interés de mora tampoco puede pasar del tope de usura.
     v_maxima := floor(s.atrasado * (power(1 + privado.tope_vigente(k.modalidad, p_fecha), s.dias_mora / 365.0) - 1));
     if p_mora > v_maxima then raise exception 'La mora máxima legal para este atraso es $%', v_maxima; end if;
@@ -276,8 +297,8 @@ begin
     from (select q.interes, sum(q.valor) over (order by q.numero) - q.valor as antes from public.cuotas q where q.credito_id = p_credito) x;
     v_interes := least(v_abono, greatest(0, v_interes - s.interes_pagado));
   end if;
-  insert into public.pagos (id, credito_id, capital, interes, mora, valor, fecha, medio, nota, registrado_por)
-  values (p_id, p_credito, v_abono - v_interes, v_interes, p_mora, p_valor, p_fecha, p_medio, coalesce(trim(p_nota), ''), auth.uid());
+  insert into public.pagos (id, credito_id, capital, interes, mora, mora_cobrador, valor, fecha, fecha_caja, medio, nota, registrado_por)
+  values (p_id, p_credito, v_abono - v_interes, v_interes, p_mora, floor(p_mora * a.mora_parte_cobrador), p_valor, p_fecha, p_fecha_caja, p_medio, coalesce(trim(p_nota), ''), auth.uid());
 end $$;
 
 -- Entrega el dinero de una solicitud aprobada. En una renovación cancela el
@@ -306,7 +327,7 @@ begin
       if v_saldo >= v_capital_anterior then raise exception 'Solo se renueva cuando el saldo es menor al monto prestado'; end if;
       if s.capital <= v_saldo then raise exception 'El monto nuevo debe ser mayor que el saldo de $%', v_saldo; end if;
     end if;
-    perform privado.guardar_pago(gen_random_uuid(), s.renueva_id, v_saldo, 0, v_hoy, 'renovacion', '');
+    perform privado.guardar_pago(gen_random_uuid(), s.renueva_id, v_saldo, 0, v_hoy, v_hoy, 'renovacion', '');
   else
     perform privado.exigir_dia_abierto(s.zona_id, v_hoy);
   end if;
@@ -360,8 +381,7 @@ begin
   end if;
 
   perform privado.exigir_fecha_reciente(p_fecha);
-  perform privado.exigir_dia_abierto(v_zona, p_fecha);
-  perform privado.guardar_pago(p_id, p_credito, p_valor, p_mora, p_fecha, p_medio, '');
+  perform privado.guardar_pago(p_id, p_credito, p_valor, p_mora, p_fecha, privado.dia_de_caja(v_zona, p_fecha), p_medio, '');
   -- Lo que recibe la oficina no necesita que la oficina lo confirme.
   if privado.mi_rol() in ('gerencia', 'administracion') then
     insert into public.pago_validaciones (pago_id, validado_por) values (p_id, auth.uid());
@@ -388,7 +408,7 @@ begin
   select zona_id into v_zona from public.creditos where id = p_credito for update;
   perform privado.exigir_zona(v_zona);
   perform privado.exigir_dia_abierto(v_zona, privado.hoy());
-  perform privado.guardar_pago(v_id, p_credito, p_valor, 0, privado.hoy(), 'descuento', p_motivo);
+  perform privado.guardar_pago(v_id, p_credito, p_valor, 0, privado.hoy(), privado.hoy(), 'descuento', p_motivo);
   return v_id;
 end $$;
 
@@ -398,7 +418,7 @@ declare v_credito uuid; v_zona uuid; v_fecha date;
 begin
   perform privado.exigir_rol('gerencia');
   perform privado.exigir_motivo(p_motivo);
-  select c.id, c.zona_id, p.fecha into v_credito, v_zona, v_fecha
+  select c.id, c.zona_id, p.fecha_caja into v_credito, v_zona, v_fecha
   from public.pagos p join public.creditos c on c.id = p.credito_id where p.id = p_pago for update of c;
   perform privado.exigir_zona(v_zona);
   perform privado.exigir_dia_abierto(v_zona, v_fecha);
@@ -446,7 +466,7 @@ begin
     count(*) filter (where p.medio in ('efectivo', 'transferencia') and not exists (select 1 from public.pago_validaciones v where v.pago_id = p.id))
   into v_efectivo, v_transferencia, v_sin_validar
   from public.pagos p join public.creditos c on c.id = p.credito_id
-  where c.zona_id = p_zona and p.fecha = p_fecha
+  where c.zona_id = p_zona and p.fecha_caja = p_fecha
     and not exists (select 1 from public.pago_anulaciones a where a.pago_id = p.id);
   if v_sin_validar > 0 then raise exception 'Faltan % pagos por validar antes de cerrar', v_sin_validar; end if;
   select coalesce(sum(entregado), 0) into v_creditos from public.creditos where zona_id = p_zona and desembolso = p_fecha;
@@ -532,12 +552,12 @@ join public.saldos x on x.credito_id = c.id and x.saldo > 0;
 
 -- Dinero recibido por ruta y día, separado. La semana, la quincena y el mes se suman de aquí.
 create view public.ingresos_diarios with (security_invoker = true) as
-select c.zona_id, p.fecha, sum(p.capital)::bigint as capital, sum(p.interes)::bigint as interes, sum(p.mora)::bigint as mora,
+select c.zona_id, p.fecha_caja as fecha, sum(p.capital)::bigint as capital, sum(p.interes)::bigint as interes, sum(p.mora)::bigint as mora,
   sum(p.mora_cobrador)::bigint as mora_cobrador, sum(p.valor)::bigint as total
 from public.pagos p join public.creditos c on c.id = p.credito_id
 where p.medio in ('efectivo', 'transferencia') and (select privado.mi_rol()) = 'gerencia'
   and not exists (select 1 from public.pago_anulaciones a where a.pago_id = p.id)
-group by c.zona_id, p.fecha;
+group by c.zona_id, p.fecha_caja;
 
 revoke all on public.saldos, public.solicitud_alertas, public.ingresos_diarios from anon, authenticated;
 grant select on public.saldos, public.solicitud_alertas, public.ingresos_diarios to authenticated;
@@ -549,7 +569,7 @@ grant execute on function privado.mi_rol(), privado.mis_zonas(), privado.mis_per
   privado.situacion(uuid, date) to authenticated;
 grant execute on function
   public.crear_solicitud(uuid, uuid, jsonb, public.tipo_credito, bigint, numeric, int, public.frecuencia, public.modalidad, text, text, text, uuid),
-  public.aprobar_solicitud(uuid), public.rechazar_solicitud(uuid, text), public.entregar_credito(uuid),
+  public.aprobar_solicitud(uuid, text), public.rechazar_solicitud(uuid, text), public.entregar_credito(uuid),
   public.registrar_pago(uuid, uuid, bigint, date, text, bigint), public.validar_pagos(uuid[]),
   public.dar_descuento(uuid, bigint, text), public.anular_pago(uuid, text),
   public.registrar_visita(uuid, uuid, date, text, text), public.marcar_recuperacion(uuid, boolean),

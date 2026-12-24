@@ -50,6 +50,15 @@ create table public.topes_tasa (
   check (hasta >= desde)
 );
 
+-- Una sola fila con las reglas que gerencia puede cambiar sin tocar el código.
+create table public.ajustes (
+  id boolean primary key default true check (id),
+  mora_activa boolean not null default false,
+  -- Fracción de la mora que le queda al cobrador.
+  mora_parte_cobrador numeric(4, 3) not null default 0.5 check (mora_parte_cobrador between 0 and 1)
+);
+insert into public.ajustes default values;
+
 create table public.solicitudes (
   id uuid primary key,
   persona_id uuid not null references public.personas (id),
@@ -70,6 +79,8 @@ create table public.solicitudes (
   firma_sha256 text not null check (firma_sha256 ~ '^[0-9a-f]{64}$'),
   estado public.estado_solicitud not null default 'pendiente',
   motivo_rechazo text,
+  -- El fiador se pide siempre; aquí queda por qué gerencia aprobó sin él.
+  motivo_sin_fiador text,
   creada_por uuid not null references public.usuarios (id),
   creada_en timestamptz not null default now(),
   decidida_por uuid references public.usuarios (id),
@@ -133,8 +144,11 @@ create table public.pagos (
   interes bigint not null check (interes >= 0),
   mora bigint not null default 0 check (mora >= 0),
   valor bigint not null check (valor > 0 and valor = capital + interes + mora),
-  mora_cobrador bigint not null generated always as (mora / 2) stored,
+  mora_cobrador bigint not null default 0 check (mora_cobrador between 0 and mora),
+  -- Día en que pagó el cliente: cuenta para el interés y el atraso.
   fecha date not null,
+  -- Día en cuyo cuadre entra. Es otro si el pago llegó sin señal, con el cuadre ya cerrado.
+  fecha_caja date not null check (fecha_caja >= fecha),
   -- Descuento y renovación bajan la deuda, pero no son dinero recibido.
   medio text not null check (medio in ('efectivo', 'transferencia', 'descuento', 'renovacion')),
   nota text not null default '',
@@ -220,6 +234,27 @@ create table public.autorizaciones (
   registrada_en timestamptz not null default now()
 );
 
+-- Créditos viejos del Excel que solo conservan el resumen, sin pagos uno por uno.
+-- Se guardan como estaban: la cédula puede faltar o venir mal, y el código repetirse.
+create table public.creditos_historicos (
+  id uuid primary key default gen_random_uuid(),
+  codigo text not null,
+  persona_id uuid references public.personas (id),
+  cedula_original text not null default '',
+  nombre_original text not null,
+  zona_original text not null default '',
+  capital bigint check (capital >= 0),
+  total bigint check (total >= 0),
+  plazo_dias int,
+  forma_pago_original text not null default '',
+  inicio date,
+  fin date,
+  fuente text not null,
+  importado_en timestamptz not null default now(),
+  -- Los datos de la fila original que no tienen columna propia.
+  otros jsonb not null default '{}'
+);
+
 create table public.auditoria (
   id bigint generated always as identity primary key,
   en timestamptz not null default now(),
@@ -239,7 +274,9 @@ create index on public.creditos (persona_id);
 create index on public.creditos (codeudor_id);
 create index on public.cuotas (vence);
 create index on public.pagos (credito_id);
-create index on public.pagos (fecha);
+create index on public.pagos (fecha_caja);
+create index on public.creditos_historicos (persona_id);
+create index on public.creditos_historicos (codigo);
 create index on public.visitas (credito_id, fecha);
 create index on public.movimientos_caja (fecha);
 create index on public.documentos (persona_id);

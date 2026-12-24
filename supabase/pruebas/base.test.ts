@@ -35,13 +35,14 @@ beforeAll(async () => {
 
 type Cambios = {
   id?: string; tipo?: string; capital?: number; tasa?: number; plazo?: number | null; frecuencia?: string
-  modalidad?: string; cedula?: string; nombre?: string; ruta?: string; renueva?: string
+  modalidad?: string; cedula?: string; nombre?: string; ruta?: string; renueva?: string; sinFiador?: boolean
 }
 
 async function solicitar(quien = cobrador, zona = zona1, c: Cambios = {}) {
   const id = c.id ?? randomUUID()
   const tipo = c.tipo ?? 'cuotas'
-  const datos = c.renueva ? {} : { cliente: { cedula: c.cedula ?? String(siguienteCedula++), nombre: c.nombre ?? 'Cliente Ejemplo' } }
+  const datos = c.renueva ? {} : { cliente: { cedula: c.cedula ?? String(siguienteCedula++), nombre: c.nombre ?? 'Cliente Ejemplo' },
+    ...(c.sinFiador ? {} : { codeudor: { cedula: String(siguienteCedula++), nombre: 'Fiador Ejemplo' } }) }
   await como(db, quien)('select crear_solicitud($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)', [
     id, zona, datos, tipo, c.capital ?? 300_000, c.tasa ?? 0.0003, c.plazo === undefined ? (tipo === 'solo_interes' ? null : 30) : c.plazo,
     c.frecuencia ?? 'diario', c.modalidad ?? 'consumo', c.ruta ?? `${zona}/${id}/firma.png`, 'a'.repeat(64), 'v1', c.renueva ?? null])
@@ -130,7 +131,7 @@ describe('permisos', () => {
   it('nadie escribe directo en las tablas del negocio ni se cambia el rol', async () => {
     const credito = await entregar()
     for (const quien of [cobrador, gerente])
-      await expect(como(db, quien)(`insert into pagos (id, credito_id, capital, interes, valor, medio, fecha, registrado_por) values ($1, $2, 1, 0, 1, 'efectivo', now(), $3)`, [randomUUID(), credito, quien])).rejects.toThrow(/permission denied/)
+      await expect(como(db, quien)(`insert into pagos (id, credito_id, capital, interes, valor, medio, fecha, fecha_caja, registrado_por) values ($1, $2, 1, 0, 1, 'efectivo', now(), now(), $3)`, [randomUUID(), credito, quien])).rejects.toThrow(/permission denied/)
     await como(db, cobrador)(`update usuarios set rol = 'gerencia' where id = $1`, [cobrador])
     expect((await db.query('select rol from usuarios where id = $1', [cobrador])).rows).toEqual([{ rol: 'cobrador' }])
   })
@@ -186,6 +187,13 @@ describe('solicitud y entrega', () => {
   it('no aprueba por encima del tope de usura', async () => {
     const id = await solicitar(cobrador, zona1, { tasa: 0.005 })
     await expect(como(db, gerente)('select aprobar_solicitud($1)', [id])).rejects.toThrow('supera el tope de usura')
+  })
+
+  it('sin fiador solo aprueba gerencia dejando el motivo', async () => {
+    const id = await solicitar(cobrador, zona1, { sinFiador: true })
+    await expect(como(db, gerente)('select aprobar_solicitud($1)', [id])).rejects.toThrow('Falta el fiador')
+    await como(db, gerente)(`select aprobar_solicitud($1, 'Cliente de años')`, [id])
+    expect((await db.query('select motivo_sin_fiador as m from solicitudes where id = $1', [id])).rows).toEqual([{ m: 'Cliente de años' }])
   })
 
   it('no entrega dos veces la misma solicitud', async () => {
@@ -308,15 +316,23 @@ describe('pagos y cuadre', () => {
     await como(db, admin)('select validar_pagos($1)', [[pago]])
     const [r] = await cerrar()
     expect(Number(r!.d)).toBe(45_000 + 3_000 + rows[0]!.e - 50_000)
-    await expect(pagar(otroCobrador, credito, 1000)).rejects.toThrow('ya se cerró')
+    // Un pago tomado hoy sin señal llega después del cierre: entra al cuadre de mañana.
+    const tarde = await pagar(otroCobrador, credito, 1000)
+    const { rows: caja } = await db.query('select fecha::text, fecha_caja::text from pagos where id = $1', [tarde])
+    expect(caja).toEqual([{ fecha: hoy(), fecha_caja: sumarDias(hoy(), 1) }])
+    expect((await db.query('select recaudo_efectivo::int as r from cuadres where zona_id = $1', [zona2])).rows).toEqual([{ r: 50_000 }])
     await expect(como(db, gerente)(`select anular_pago($1, 'tarde')`, [pago])).rejects.toThrow('ya se cerró')
   })
 
-  it('la mora se registra con su reparto y no pasa del tope legal', async () => {
+  it('la mora viene apagada; al activarla se reparte y no pasa del tope legal', async () => {
     const credito = await entregar(zona1, { capital: 3_000_000 })
     await envejecer(credito, 21)
     const s = await situacion(credito)
     expect(s).toMatchObject({ dias_mora: 20, llamar: true })
+    await expect(pagar(cobrador, credito, 100_000, randomUUID(), hoy(), 1)).rejects.toThrow('mora está desactivado')
+    await como(db, admin)('update ajustes set mora_activa = true')
+    expect((await db.query('select mora_activa from ajustes')).rows).toEqual([{ mora_activa: false }])
+    await como(db, gerente)('update ajustes set mora_activa = true')
     const maxima = Math.floor(Number(s.atrasado) * (1.2927 ** (20 / 365) - 1))
     await expect(pagar(cobrador, credito, 100_000, randomUUID(), hoy(), maxima + 1)).rejects.toThrow('mora máxima legal')
     const pago = await pagar(cobrador, credito, 100_000, randomUUID(), hoy(), maxima)
@@ -338,6 +354,14 @@ describe('pagos y cuadre', () => {
     const credito = await entregar()
     await como(db, gerente)('select marcar_recuperacion($1, true)', [credito])
     expect(await situacion(credito)).toMatchObject({ en_recuperacion: true })
+  })
+
+  it('el historial con solo el resumen acepta datos incompletos y no suma en los saldos', async () => {
+    const antes = (await como(db, gerente)('select * from saldos')).length
+    await db.query(`insert into creditos_historicos (codigo, nombre_original, fuente) values ('123', 'Cliente Viejo', 'prueba'), ('123', 'Otro Viejo', 'prueba')`)
+    expect(await como(db, admin)('select * from creditos_historicos')).toHaveLength(2)
+    expect(await como(db, cobrador)('select * from creditos_historicos')).toEqual([])
+    expect(await como(db, gerente)('select * from saldos')).toHaveLength(antes)
   })
 
   it('todo cambio queda en la auditoría con su responsable, y no se puede borrar', async () => {
