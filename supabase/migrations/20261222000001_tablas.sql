@@ -77,6 +77,8 @@ create table public.solicitudes (
   renueva_id uuid,
   firma_ruta text not null,
   firma_sha256 text not null check (firma_sha256 ~ '^[0-9a-f]{64}$'),
+  firma_codeudor_ruta text,
+  firma_codeudor_sha256 text check (firma_codeudor_sha256 ~ '^[0-9a-f]{64}$'),
   estado public.estado_solicitud not null default 'pendiente',
   motivo_rechazo text,
   -- El fiador se pide siempre; aquí queda por qué gerencia aprobó sin él.
@@ -86,6 +88,7 @@ create table public.solicitudes (
   decidida_por uuid references public.usuarios (id),
   decidida_en timestamptz,
   check (codeudor_id is distinct from persona_id),
+  check (codeudor_id is null or (firma_codeudor_ruta is not null and firma_codeudor_sha256 is not null)),
   check ((tipo = 'solo_interes') = (plazo_dias is null)),
   check (tipo <> 'acuerdo' or (tasa_diaria = 0 and renueva_id is not null))
 );
@@ -218,6 +221,8 @@ create table public.documentos (
   ruta text,
   sha256 text check (sha256 ~ '^[0-9a-f]{64}$'),
   ubicacion_fisica text,
+  -- De la letra de cambio: número, valor, fecha y lugar de pago, a la orden de quién, interés y ciudad.
+  datos jsonb not null default '{}',
   creado_por uuid not null references public.usuarios (id),
   creado_en timestamptz not null default now(),
   check (ruta is not null or ubicacion_fisica is not null)

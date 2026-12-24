@@ -193,7 +193,8 @@ end $$;
 create function public.crear_solicitud(
   p_id uuid, p_zona uuid, p_datos jsonb, p_tipo public.tipo_credito, p_capital bigint, p_tasa_diaria numeric,
   p_plazo_dias int, p_frecuencia public.frecuencia, p_modalidad public.modalidad,
-  p_firma_ruta text, p_firma_sha256 text, p_version_autorizacion text, p_renueva uuid default null
+  p_firma_ruta text, p_firma_sha256 text, p_version_autorizacion text, p_renueva uuid default null,
+  p_firma_codeudor_ruta text default null, p_firma_codeudor_sha256 text default null
 ) returns uuid
 language plpgsql security definer set search_path = '' as $$
 declare v_persona uuid; v_codeudor uuid; anterior public.creditos;
@@ -218,13 +219,21 @@ begin
   if jsonb_typeof(p_datos -> 'codeudor') = 'object' then
     v_codeudor := privado.persona_por_cedula(p_datos -> 'codeudor');
   end if;
+  if v_codeudor = v_persona then raise exception 'El codeudor no puede ser el mismo cliente'; end if;
+  if v_codeudor is not null and not coalesce(starts_with(p_firma_codeudor_ruta, p_zona::text || '/' || p_id::text || '/'), false) then
+    raise exception 'Falta la firma del codeudor';
+  end if;
 
   insert into public.solicitudes (id, persona_id, codeudor_id, zona_id, datos, tipo, capital, tasa_diaria, plazo_dias,
-    frecuencia, modalidad, renueva_id, firma_ruta, firma_sha256, creada_por)
+    frecuencia, modalidad, renueva_id, firma_ruta, firma_sha256,
+    firma_codeudor_ruta, firma_codeudor_sha256, creada_por)
   values (p_id, v_persona, v_codeudor, p_zona, p_datos, p_tipo, p_capital, p_tasa_diaria, p_plazo_dias,
-    p_frecuencia, p_modalidad, p_renueva, p_firma_ruta, p_firma_sha256, auth.uid());
+    p_frecuencia, p_modalidad, p_renueva, p_firma_ruta, p_firma_sha256,
+    p_firma_codeudor_ruta, p_firma_codeudor_sha256, auth.uid());
+  -- Cada uno firma la autorización de sus propios datos.
   insert into public.autorizaciones (persona_id, solicitud_id, tipo, version_texto, registrada_por)
-  values (v_persona, p_id, 'datos', p_version_autorizacion, auth.uid());
+  select x, p_id, 'datos', p_version_autorizacion, auth.uid()
+  from unnest(array[v_persona, v_codeudor]) x where x is not null;
   return p_id;
 end $$;
 
@@ -511,7 +520,8 @@ begin
 end $$;
 
 create function public.registrar_documento(
-  p_persona uuid, p_credito uuid, p_tipo text, p_ruta text, p_sha256 text, p_ubicacion_fisica text default null
+  p_persona uuid, p_credito uuid, p_tipo text, p_ruta text, p_sha256 text, p_ubicacion_fisica text default null,
+  p_datos jsonb default '{}'
 ) returns uuid
 language plpgsql security definer set search_path = '' as $$
 declare v_id uuid;
@@ -528,8 +538,8 @@ begin
   if p_tipo = 'huella' and not exists (select 1 from public.autorizaciones where persona_id = p_persona and tipo = 'biometria') then
     raise exception 'Primero la persona debe autorizar el uso de su huella';
   end if;
-  insert into public.documentos (persona_id, credito_id, tipo, ruta, sha256, ubicacion_fisica, creado_por)
-  values (p_persona, p_credito, p_tipo, p_ruta, p_sha256, p_ubicacion_fisica, auth.uid()) returning id into v_id;
+  insert into public.documentos (persona_id, credito_id, tipo, ruta, sha256, ubicacion_fisica, datos, creado_por)
+  values (p_persona, p_credito, p_tipo, p_ruta, p_sha256, p_ubicacion_fisica, p_datos, auth.uid()) returning id into v_id;
   return v_id;
 end $$;
 
@@ -568,7 +578,7 @@ revoke execute on all functions in schema public, privado from public, anon, aut
 grant execute on function privado.mi_rol(), privado.mis_zonas(), privado.mis_personas(), privado.mis_creditos(),
   privado.situacion(uuid, date) to authenticated;
 grant execute on function
-  public.crear_solicitud(uuid, uuid, jsonb, public.tipo_credito, bigint, numeric, int, public.frecuencia, public.modalidad, text, text, text, uuid),
+  public.crear_solicitud(uuid, uuid, jsonb, public.tipo_credito, bigint, numeric, int, public.frecuencia, public.modalidad, text, text, text, uuid, text, text),
   public.aprobar_solicitud(uuid, text), public.rechazar_solicitud(uuid, text), public.entregar_credito(uuid),
   public.registrar_pago(uuid, uuid, bigint, date, text, bigint), public.validar_pagos(uuid[]),
   public.dar_descuento(uuid, bigint, text), public.anular_pago(uuid, text),
@@ -576,5 +586,5 @@ grant execute on function
   public.cerrar_cuadre(uuid, date, bigint, bigint, bigint),
   public.registrar_movimiento_caja(date, text, text, bigint, text, uuid),
   public.actualizar_persona(uuid, text, text, text, text), public.registrar_autorizacion(uuid, text, text),
-  public.registrar_documento(uuid, uuid, text, text, text, text)
+  public.registrar_documento(uuid, uuid, text, text, text, text, jsonb)
 to authenticated;

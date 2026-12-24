@@ -43,9 +43,10 @@ async function solicitar(quien = cobrador, zona = zona1, c: Cambios = {}) {
   const tipo = c.tipo ?? 'cuotas'
   const datos = c.renueva ? {} : { cliente: { cedula: c.cedula ?? String(siguienteCedula++), nombre: c.nombre ?? 'Cliente Ejemplo' },
     ...(c.sinFiador ? {} : { codeudor: { cedula: String(siguienteCedula++), nombre: 'Fiador Ejemplo' } }) }
-  await como(db, quien)('select crear_solicitud($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)', [
+  await como(db, quien)('select crear_solicitud($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)', [
     id, zona, datos, tipo, c.capital ?? 300_000, c.tasa ?? 0.0003, c.plazo === undefined ? (tipo === 'solo_interes' ? null : 30) : c.plazo,
-    c.frecuencia ?? 'diario', c.modalidad ?? 'consumo', c.ruta ?? `${zona}/${id}/firma.png`, 'a'.repeat(64), 'v1', c.renueva ?? null])
+    c.frecuencia ?? 'diario', c.modalidad ?? 'consumo', c.ruta ?? `${zona}/${id}/firma.png`, 'a'.repeat(64), 'v1', c.renueva ?? null,
+    c.sinFiador ? null : `${zona}/${id}/firma-codeudor.png`, c.sinFiador ? null : 'c'.repeat(64)])
   return id
 }
 
@@ -174,7 +175,12 @@ describe('solicitud y entrega', () => {
     await expect(solicitar(cobrador, zona1, { ruta: 'otra/firma.png' })).rejects.toThrow('Falta la firma')
     const id = await solicitar()
     await solicitar(cobrador, zona1, { id })
-    expect((await db.query('select 1 from autorizaciones where solicitud_id = $1', [id])).rows).toHaveLength(1)
+    expect((await db.query('select 1 from autorizaciones where solicitud_id = $1', [id])).rows).toHaveLength(2)
+  })
+
+  it('el codeudor también firma, incluso al renovar', async () => {
+    const credito = await entregar(zona1, { tasa: 0 })
+    await expect(solicitar(cobrador, zona1, { renueva: credito, sinFiador: true })).rejects.toThrow('Falta la firma del codeudor')
   })
 
   it('una cédula repetida usa la misma ficha sin cambiarle el nombre', async () => {
