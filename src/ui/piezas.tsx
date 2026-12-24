@@ -1,7 +1,8 @@
 import { LoaderCircle, TriangleAlert } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import type { EstadoCredito } from '../dominio/credito'
-import { leerPesos, pesos, type Pesos } from '../dominio/dinero'
+import type { Pesos } from '../dominio/dinero'
+import { EntradaPesos } from './EntradaPesos'
 
 export function Titulo({ children, detalle, accion }: { children: ReactNode; detalle?: ReactNode; accion?: ReactNode }) {
   return (
@@ -50,7 +51,7 @@ export function Campo({ etiqueta, ayuda, children }: { etiqueta: string; ayuda?:
 export function CampoPesos({ etiqueta, valor, alCambiar }: { etiqueta: string; valor: Pesos; alCambiar: (v: Pesos) => void }) {
   return (
     <Campo etiqueta={etiqueta}>
-      <input className="campo text-right text-lg font-semibold" inputMode="numeric" value={pesos(valor)} onChange={(e) => alCambiar(Math.min(leerPesos(e.target.value), 1_000_000_000))} />
+      <EntradaPesos className="campo text-right text-lg font-semibold" valor={valor} alCambiar={alCambiar} />
     </Campo>
   )
 }

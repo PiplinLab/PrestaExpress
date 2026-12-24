@@ -4,11 +4,12 @@ import { useAlmacen } from '../datos/almacen'
 import { crearSolicitud, type SolicitudNueva } from '../datos/operaciones'
 import type { DatosPersona, Persona, TipoCredito } from '../datos/tipos'
 import { calcular, diariaDeMensual, FRECUENCIAS, type Frecuencia } from '../dominio/credito'
-import { leerPesos, pesos } from '../dominio/dinero'
+import { pesos } from '../dominio/dinero'
 import { fechaCorta, hoy } from '../dominio/fechas'
 import { CORTO, LARGO } from '../dominio/formato'
 import { MODALIDADES, type Modalidad } from '../dominio/usura'
 import { Firma } from '../ui/Firma'
+import { EntradaPesos } from '../ui/EntradaPesos'
 import { FormatoPersona } from '../ui/FormatoPersona'
 import { Aviso, Campo, Dato } from '../ui/piezas'
 import { porcentaje } from '../ui/porcentaje'
@@ -97,10 +98,10 @@ export function Solicitud() {
             </div>
             <div className="w-full sm:w-72">
               <h1 className="text-2xl font-bold tracking-tight">Solicitud de crédito</h1>
-              <input
-                aria-label="Valor solicitado" placeholder="$" inputMode="numeric" required
+              <EntradaPesos
+                aria-label="Valor solicitado" placeholder="$" required
                 className="campo mt-2 h-14 border-2 border-tinta text-2xl font-bold"
-                disabled={acuerdo} value={condiciones.capital ? pesos(condiciones.capital) : ''} onChange={(e) => poner({ capital: Math.min(leerPesos(e.target.value), 100_000_000) })}
+                disabled={acuerdo} valor={condiciones.capital} alCambiar={(capital) => poner({ capital })} maximo={100_000_000}
               />
               <div role="radiogroup" aria-label="Clase de solicitud" className="mt-2 flex gap-6">
                 {([['nuevo', 'Nuevo'], ['renovacion', 'Renovación']] as const).map(([clase, nombre]) => (

@@ -2,8 +2,9 @@ import { Check, X } from 'lucide-react'
 import { useState } from 'react'
 import { useAlmacen, type Ficha } from '../datos/almacen'
 import type { Medio, ResultadoVisita } from '../datos/tipos'
-import { leerPesos, pesos } from '../dominio/dinero'
+import { pesos } from '../dominio/dinero'
 import { hoy, sumarDias } from '../dominio/fechas'
+import { EntradaPesos } from './EntradaPesos'
 
 export const RESULTADOS: Record<ResultadoVisita, string> = { no_pago: 'No pagó', no_estaba: 'No estaba', promesa: 'Prometió pagar' }
 
@@ -35,7 +36,7 @@ export function RegistrarPago({ ficha: f, completo = false }: { ficha: Ficha; co
     >
       <label>
         <span className="mb-1 block text-sm text-suave">Valor recibido</span>
-        <input className="campo w-32 text-right text-lg font-semibold" inputMode="numeric" value={pesos(valor)} onChange={(e) => setValor(leerPesos(e.target.value))} />
+        <EntradaPesos className="campo w-32 text-right text-lg font-semibold" valor={valor} alCambiar={setValor} />
       </label>
       <label>
         <span className="mb-1 block text-sm text-suave">Medio</span>
