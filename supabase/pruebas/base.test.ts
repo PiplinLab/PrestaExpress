@@ -250,6 +250,12 @@ describe('tipos de crédito', () => {
     expect(Number(rows[0]!.i)).toBe(17_000 + 10 * 300)
   })
 
+  it('el 5 % mensual sobre un millón son $50.000 exactos', async () => {
+    const credito = await entregar(zona1, { tipo: 'solo_interes', capital: 1_000_000, tasa: 0.05 / 30, frecuencia: 'mensual', modalidad: 'popular_urbano' })
+    await envejecer(credito, 30)
+    expect(await situacion(credito)).toMatchObject({ saldo_interes: 50_000 })
+  })
+
   it('el 5 % mensual de solo interés pasa en popular productivo y no en consumo', async () => {
     const base = { tipo: 'solo_interes', tasa: 0.05 / 30, frecuencia: 'mensual' }
     await entregar(zona1, { ...base, modalidad: 'popular_urbano' })

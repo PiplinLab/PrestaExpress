@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { crearPlan, FRECUENCIAS, situacion, tasaEfectivaAnual, type Frecuencia } from './credito'
+import { crearPlan, diariaDeMensual, FRECUENCIAS, situacion, soloInteres, tasaEfectivaAnual, type Frecuencia } from './credito'
 import { leerPesos, pesos } from './dinero'
 import { hoy, sumarDias } from './fechas'
 
@@ -44,6 +44,14 @@ describe('tasaEfectivaAnual', () => {
     const diario = tasaEfectivaAnual(c.capital, crearPlan({ ...c, frecuencia: 'diario' }, inicio), inicio)
     const mensual = tasaEfectivaAnual(c.capital, crearPlan({ ...c, frecuencia: 'mensual' }, inicio), inicio)
     expect(diario).toBeGreaterThan(mensual)
+  })
+})
+
+describe('soloInteres', () => {
+  it('5 % mensual sobre un millón son $50.000 cada mes', () => {
+    const s = soloInteres(1_000_000, diariaDeMensual(0.05), 'mensual')
+    expect(s.cuota).toBe(50_000)
+    expect(s.tasaEA).toBeCloseTo(1.05 ** (365 / 30) - 1, 6)
   })
 })
 

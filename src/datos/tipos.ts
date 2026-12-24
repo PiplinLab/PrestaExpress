@@ -1,4 +1,4 @@
-import type { Condiciones } from '../dominio/credito'
+import type { Condiciones, Frecuencia } from '../dominio/credito'
 import type { Pesos } from '../dominio/dinero'
 import type { Fecha } from '../dominio/fechas'
 import type { Modalidad } from '../dominio/usura'
@@ -30,26 +30,26 @@ export type Credito = {
   visitas: Visita[]
 }
 
-export type DatosSolicitud = {
-  nombre: string
-  documento: string
-  telefono: string
-  direccion: string
-  ocupacion: string
-  negocio: string
-  ingresos: Pesos
-  referenciaNombre: string
-  referenciaTelefono: string
-  zonaId: string
-}
+/** Lo que se llena de cada persona. Las claves están en `src/dominio/formato.ts`. */
+export type DatosPersona = Record<string, string>
 
 export type Solicitud = {
   id: string
   fecha: Fecha
-  datos: DatosSolicitud
-  condiciones: Condiciones
+  clase: 'nuevo' | 'renovacion'
+  /** Crédito que se cancela al renovar. */
+  renuevaId: string
+  zonaId: string
+  deudor: DatosPersona
+  codeudor: DatosPersona
+  tipo: 'cuotas' | 'solo_interes'
+  capital: Pesos
+  tasaDiaria: number
+  plazoDias: number
+  frecuencia: Frecuencia
   modalidad: Modalidad
-  /** Imagen PNG de la firma, como data URL. */
-  firma: string
+  /** Imágenes PNG de las firmas, como data URL. */
+  firmaDeudor: string
+  firmaCodeudor: string
   autorizaDatos: boolean
 }

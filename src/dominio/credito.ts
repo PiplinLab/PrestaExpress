@@ -69,6 +69,15 @@ export function tasaEfectivaAnual(capital: Pesos, plan: Plan, desembolso: Fecha)
   return (1 + (bajo + alto) / 2) ** 365 - 1
 }
 
+/** Tasa diaria de una tasa mensual (0.05 es 5 %), con los decimales que guarda la base. */
+export const diariaDeMensual = (mensual: number) => Number((mensual / 30).toFixed(10))
+
+/** Crédito de solo interés: se paga cada periodo y el capital baja solo con abonos. */
+export function soloInteres(capital: Pesos, tasaDiaria: number, frecuencia: Frecuencia) {
+  const { dias } = FRECUENCIAS[frecuencia]
+  return { cuota: Math.round(capital * tasaDiaria * dias), tasaEA: (1 + tasaDiaria * dias) ** (365 / dias) - 1 }
+}
+
 export type EstadoCredito = 'al_dia' | 'en_mora' | 'vencido' | 'pagado'
 
 export type Situacion = {

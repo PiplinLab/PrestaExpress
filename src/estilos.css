@@ -40,3 +40,11 @@
 @utility panel {
   @apply rounded-xl border border-linea bg-white;
 }
+@utility raya {
+  @apply min-h-11 w-full min-w-0 rounded-none border-0 border-b border-[#7d9297] bg-transparent px-1 text-base disabled:text-tinta;
+}
+
+@media print {
+  nav, .no-imprimir { display: none !important; }
+  html { background: #fff; }
+}

@@ -2,7 +2,7 @@
 
 Plataforma para administrar préstamos: solicitudes, cobros por zona, clientes y cartera.
 
-Hoy funciona con **datos inventados que viven en memoria**. La base de datos (Supabase) ya está escrita y probada en `supabase/`, pero las pantallas todavía no la usan y no hay inicio de sesión, así que no se debe usar con clientes reales.
+Hoy funciona con **datos inventados que viven en memoria**. La base de datos está instalada en un proyecto de pruebas de Supabase (`prestaexpress-pruebas`), pero las pantallas todavía no la usan y no hay inicio de sesión, así que no se debe usar con clientes reales.
 
 ## Correr en el computador
 
@@ -59,14 +59,16 @@ Hay tres tipos de crédito: `cuotas` (capital más interés), `solo_interes` (el
 - La vista `saldos` marca `llamar` a los 3 días de atraso.
 - Un día no se cierra si faltan pagos por validar.
 - El cálculo de cuotas y tasa existe en `src/dominio/credito.ts` y en SQL. Si cambia uno hay que cambiar el otro; las pruebas los comparan.
+- Las migraciones de `supabase/migrations` ya están instaladas: no se editan, cada cambio va en un archivo nuevo.
 - El tope de usura se registra cada mes en `topes_tasa`. Sin tope vigente no se aprueban ni entregan créditos, y limita también la mora.
 - El primer usuario de gerencia se crea a mano en Supabase; los demás los crea gerencia.
 
 ## Por definir
 
-- Campos y texto de la solicitud, según el formato de papel.
+- Si la solicitud corta es la de renovación. Los campos de cada formato están en `src/dominio/formato.ts`.
+- Texto legal de la solicitud y de la autorización de datos: lo revisa un abogado.
 - Si los domingos y festivos se cobran. Por ahora el pago diario cuenta todos los días.
 - Guardar en la tablet los pagos sin señal: la base ya los recibe, falta la pantalla.
 - Registro de llamadas y mensajes de cobro con los límites de la Ley 2300 de 2023.
 - Doble factor obligatorio para gerencia y administración: va con el inicio de sesión.
-- Captura de huella: depende de la tablet y del lector.
+- Captura de huella: depende de la tablet y del lector, y necesita su propia autorización.
