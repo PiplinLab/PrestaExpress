@@ -2,7 +2,7 @@ import { Eraser } from 'lucide-react'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 
 /** Recuadro para firmar con el dedo, un lápiz o el ratón. Entrega un PNG. */
-export function Firma({ alCambiar }: { alCambiar: (png: string) => void }) {
+export function Firma({ nombre, alCambiar }: { nombre: string; alCambiar: (png: string) => void }) {
   const lienzo = useRef<HTMLCanvasElement>(null)
   const ultimo = useRef<{ x: number; y: number } | null>(null)
   const [firmado, setFirmado] = useState(false)
@@ -14,9 +14,7 @@ export function Firma({ alCambiar }: { alCambiar: (png: string) => void }) {
     alCambiar('')
   }
 
-  // Al girar la tablet el lienzo cambia de tamaño y pierde el trazo: se pide firmar de nuevo.
-  const avisar = useRef(alCambiar)
-  avisar.current = alCambiar
+  // Al girar la tablet el lienzo cambia de tamaño y se borra: se vuelve a dibujar la firma que tenía.
   useEffect(() => {
     const c = lienzo.current!
     const observador = new ResizeObserver(() => {
@@ -24,15 +22,23 @@ export function Firma({ alCambiar }: { alCambiar: (png: string) => void }) {
       const ancho = Math.round(c.clientWidth * escala)
       const alto = Math.round(c.clientHeight * escala)
       if (c.width === ancho && c.height === alto) return
+      const previa = c.width && c.height ? document.createElement('canvas') : null
+      if (previa) {
+        previa.width = c.width
+        previa.height = c.height
+        previa.getContext('2d')!.drawImage(c, 0, 0)
+      }
       c.width = ancho
       c.height = alto
       const g = c.getContext('2d')!
+      if (previa) {
+        const ajuste = Math.min(1, ancho / previa.width, alto / previa.height)
+        g.drawImage(previa, 0, 0, previa.width * ajuste, previa.height * ajuste)
+      }
       g.scale(escala, escala)
       g.lineWidth = 2.5
       g.lineCap = g.lineJoin = 'round'
-      g.strokeStyle = '#10272d'
-      setFirmado(false)
-      avisar.current('')
+      g.strokeStyle = '#14161a'
     })
     observador.observe(c)
     return () => observador.disconnect()
@@ -64,8 +70,8 @@ export function Firma({ alCambiar }: { alCambiar: (png: string) => void }) {
       <div className="relative">
         <canvas
           ref={lienzo}
-          aria-label="Recuadro para la firma"
-          className="h-52 w-full touch-none rounded-lg border-2 border-dashed border-[#9db0b4] bg-white"
+          aria-label={nombre}
+          className="h-52 w-full touch-none rounded-md border-2 border-dashed border-[#747b85] bg-white"
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId)
             ultimo.current = punto(e)
@@ -76,7 +82,7 @@ export function Firma({ alCambiar }: { alCambiar: (png: string) => void }) {
           onPointerCancel={terminar}
         />
         <div aria-hidden className="pointer-events-none absolute inset-x-8 bottom-10 border-b border-linea" />
-        {!firmado && <p className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-sm text-suave">Firma aquí</p>}
+        {!firmado && <p className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-suave">Firma aquí</p>}
       </div>
       <button type="button" className="boton-borde mt-3" onClick={borrar} disabled={!firmado}>
         <Eraser size={18} aria-hidden /> Borrar firma

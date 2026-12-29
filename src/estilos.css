@@ -1,42 +1,64 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/schibsted-grotesk';
+@import '@fontsource-variable/public-sans';
 
+/*
+  Los colores salen del papel del negocio: tinta negra sobre blanco y el naranja de la
+  letra de cambio. La letra es Public Sans, hecha para trámites: gruesa y fácil de leer.
+*/
 @theme {
-  --font-sans: 'Schibsted Grotesk Variable', system-ui, sans-serif;
-  --color-tinta: #10272d;
-  --color-suave: #546a70;
-  --color-linea: #d8e0e1;
-  --color-fondo: #f2f5f5;
-  --color-marca: #0d3b44;
-  --color-marca-2: #14606d;
-  --color-sol: #f2b33d;
-  --color-bien: #17694a;
-  --color-bien-fondo: #dff1e8;
-  --color-ojo: #825200;
-  --color-ojo-fondo: #fdf0d3;
-  --color-mal: #a32a20;
-  --color-mal-fondo: #fbe4e1;
+  --font-sans: 'Public Sans Variable', system-ui, sans-serif;
+  --color-tinta: #14161a;
+  --color-suave: #41474f;
+  --color-linea: #c5cad0;
+  --color-fondo: #eceef0;
+  --color-marca: #14161a;
+  --color-marca-2: #343a43;
+  --color-sol: #ff7a1a;
+  --color-accion: #b83c00;
+  --color-accion-2: #962f00;
+  --color-accion-fondo: #ffe9da;
+  --color-bien: #0b5a37;
+  --color-bien-fondo: #d5eedf;
+  --color-ojo: #6b4300;
+  --color-ojo-fondo: #ffe7b0;
+  --color-mal: #9b1410;
+  --color-mal-fondo: #ffdcd8;
 }
 
 @layer base {
-  html { background: var(--color-fondo); color: var(--color-tinta); }
-  body { -webkit-font-smoothing: antialiased; }
-  button:not(:disabled), select { cursor: pointer; }
+  /* Todo sale de aquí: un poco más grande que lo normal. */
+  html { font-size: 17px; background: var(--color-fondo); color: var(--color-tinta); }
+  body { font-weight: 450; line-height: 1.45; }
+  button:not(:disabled), select, summary { cursor: pointer; }
   :focus-visible { outline: 3px solid var(--color-sol); outline-offset: 2px; }
+  ::placeholder { color: #666d76; opacity: 1; }
 }
 
 @utility boton {
-  @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 font-semibold whitespace-nowrap transition-colors disabled:opacity-45;
+  @apply inline-flex min-h-12 items-center justify-center gap-2 rounded-md px-4 text-center font-bold transition-colors disabled:opacity-50;
 }
 @utility boton-principal {
-  @apply boton bg-marca text-white hover:not-disabled:bg-marca-2;
+  @apply boton bg-accion text-white hover:not-disabled:bg-accion-2;
 }
 @utility boton-borde {
-  @apply boton border border-linea bg-white hover:not-disabled:bg-fondo;
+  @apply boton border-2 border-tinta bg-white text-tinta hover:not-disabled:bg-fondo;
 }
 @utility campo {
-  @apply min-h-11 w-full rounded-lg border border-[#9db0b4] bg-white px-3 text-base;
+  @apply min-h-12 w-full rounded-md border-2 border-[#747b85] bg-white px-3 text-lg font-bold focus:border-tinta;
 }
 @utility panel {
-  @apply rounded-xl border border-linea bg-white;
+  @apply rounded-md border border-linea bg-white;
+}
+@utility raya {
+  @apply min-h-8 w-full min-w-0 border-0 border-b border-tinta px-1;
+}
+/* Encabezado de tabla, como la fila de títulos de la hoja de cálculo. */
+@utility titulos {
+  @apply bg-tinta text-sm text-white;
+}
+
+@media print {
+  nav, .no-imprimir { display: none !important; }
+  html { background: #fff; font-size: 12px; }
+  .panel { border: 0; }
 }

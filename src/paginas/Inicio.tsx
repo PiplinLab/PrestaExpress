@@ -1,104 +1,108 @@
-import { FilePlus2 } from 'lucide-react'
+import { FilePlus2, NotebookPen, Phone } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useAlmacen } from '../datos/almacen'
-import { visitaDeHoy } from '../datos/consultas'
+import { traerResumen } from '../datos/operaciones'
+import { useUsuario } from '../datos/sesion'
 import { pesos } from '../dominio/dinero'
-import { fechaLarga, hoy } from '../dominio/fechas'
-import { Estado, Titulo, Vacio } from '../ui/piezas'
+import { fechaLarga, hoy, nombreDelMes } from '../dominio/fechas'
+import { tramoDe } from '../dominio/periodos'
+import { esOficina } from '../dominio/roles'
+import { Titulo, Vacio } from '../ui/piezas'
+import { sumar } from './Cuentas'
 
 export function Inicio() {
-  const { fichas, zonas } = useAlmacen()
-  const activos = fichas.filter((f) => f.situacion.estado !== 'pagado')
-  const atrasados = activos
-    .filter((f) => f.situacion.atrasado > 0)
-    .sort((a, b) => b.situacion.diasMora - a.situacion.diasMora)
+  const { fichas: todas, zonas, solicitudes } = useAlmacen()
+  const { nombre, rol } = useUsuario()
+  const oficina = esOficina(rol)
+  // Los que están en recuperación se cuentan aparte del balance.
+  const fichas = todas.filter((f) => !f.enRecuperacion)
+  const enRecuperacion = todas.filter((f) => f.enRecuperacion && f.saldo > 0)
+  const activos = fichas.filter((f) => f.saldo > 0)
+  const paraLlamar = activos.filter((f) => f.llamar).sort((a, b) => b.diasAtraso - a.diasAtraso)
+  const porAprobar = solicitudes.filter((s) => s.estado === 'pendiente').length
+  const porEntregar = solicitudes.filter((s) => s.estado === 'aprobada').length
 
-  const resumen = zonas.map((zona) => {
+  const rutas = zonas.filter((z) => z.activa).map((zona) => {
     const suyos = fichas.filter((f) => f.zona.id === zona.id)
-    const recaudado = suyos.reduce((s, f) => s + (visitaDeHoy(f)?.valor ?? 0), 0)
-    return {
-      zona,
-      recaudado,
-      meta: recaudado + suyos.reduce((s, f) => s + f.situacion.porCobrarHoy, 0),
-      cartera: suyos.reduce((s, f) => s + f.situacion.saldo, 0),
-      clientes: suyos.filter((f) => f.situacion.estado !== 'pagado').length,
-    }
+    const cobrado = suyos.reduce((s, f) => s + f.pagadoHoy, 0)
+    return { zona, cobrado, meta: cobrado + suyos.reduce((s, f) => s + f.porCobrar, 0), faltan: suyos.filter((f) => f.porCobrar > 0 && !f.pagadoHoy).length }
   })
-  const suma = (k: 'recaudado' | 'meta' | 'cartera') => resumen.reduce((s, r) => s + r[k], 0)
-  const recaudado = suma('recaudado')
-  const meta = suma('meta')
+  const cobrado = rutas.reduce((s, r) => s + r.cobrado, 0)
+  const meta = rutas.reduce((s, r) => s + r.meta, 0)
 
   return (
     <>
       <Titulo
         detalle={<span className="inline-block first-letter:uppercase">{fechaLarga(hoy())}</span>}
-        accion={<Link to="/solicitud" className="boton-principal"><FilePlus2 size={18} aria-hidden /> Nueva solicitud</Link>}
+        accion={
+          <span className="flex flex-wrap gap-2">
+            {oficina && <Link to="/anotar" className="boton-principal text-lg"><NotebookPen size={22} aria-hidden /> Anotar pagos</Link>}
+            <Link to="/solicitud" className={`${oficina ? 'boton-borde' : 'boton-principal'} text-lg`}><FilePlus2 size={22} aria-hidden /> Préstamo nuevo</Link>
+          </span>
+        }
       >
-        Resumen del día
+        Hola, {nombre.split(' ')[0]}
       </Titulo>
 
-      <section className="panel grid gap-6 p-5 md:grid-cols-[2fr_1fr_1fr] md:p-6">
-        <div>
-          <p className="text-suave">Recaudado hoy</p>
-          <p className="mt-1 text-4xl font-bold tracking-tight">{pesos(recaudado)}</p>
-          <Avance hecho={recaudado} meta={meta} />
-          <p className="mt-2 text-sm text-suave">de {pesos(meta)} por cobrar, con lo atrasado incluido</p>
+      {(porAprobar > 0 || porEntregar > 0) && oficina && (
+        <Link to="/solicitudes" className="mb-5 block rounded-md border-l-8 border-sol bg-accion-fondo p-4 text-lg font-bold underline-offset-4 hover:underline">
+          {[porAprobar > 0 && `${porAprobar} ${porAprobar === 1 ? 'solicitud' : 'solicitudes'} por aprobar`, porEntregar > 0 && `${porEntregar} ${porEntregar === 1 ? 'préstamo' : 'préstamos'} por entregar`].filter(Boolean).join(' y ')}
+        </Link>
+      )}
+
+      <section className="panel p-5 md:p-6">
+        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-2">
+          <div>
+            <h2 className="text-lg font-bold">Cobrado hoy</h2>
+            <p className="text-5xl font-extrabold">{pesos(cobrado)}</p>
+          </div>
+          <p className="text-lg">Faltan <strong>{pesos(meta - cobrado)}</strong>, contando lo atrasado</p>
         </div>
-        <div className="md:border-l md:border-linea md:pl-6">
-          <p className="text-suave">Saldo en la calle</p>
-          <p className="mt-1 text-2xl font-bold">{pesos(suma('cartera'))}</p>
-          <p className="mt-1 text-sm text-suave">{activos.length} préstamos activos</p>
-        </div>
-        <div className="md:border-l md:border-linea md:pl-6">
-          <p className="text-suave">Atrasado</p>
-          <p className="mt-1 text-2xl font-bold">{pesos(atrasados.reduce((s, f) => s + f.situacion.atrasado, 0))}</p>
-          <p className="mt-1 text-sm text-suave">{atrasados.length} préstamos</p>
-        </div>
+        <Avance hecho={cobrado} meta={meta} />
       </section>
 
-      <div className="mt-8 grid gap-8 lg:grid-cols-2">
+      {oficina && <EsteMes />}
+
+      <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
         <section>
-          <h2 className="mb-3 text-lg font-bold">Recaudo por zona</h2>
+          <h2 className="mb-2 text-xl font-bold">Las rutas hoy</h2>
           <ul className="panel divide-y divide-linea">
-            {resumen.map((r) => (
+            {rutas.length === 0 && <li className="p-8 text-center text-suave">No tienes rutas asignadas.</li>}
+            {rutas.map((r) => (
               <li key={r.zona.id}>
                 <Link to={`/cobros?zona=${r.zona.id}`} className="block p-4 hover:bg-fondo">
-                  <span className="flex justify-between gap-3 font-semibold">
+                  <span className="flex justify-between gap-3 text-lg font-bold">
                     {r.zona.nombre}
-                    <span>{pesos(r.recaudado)}</span>
+                    <span>{pesos(r.cobrado)} <span className="font-normal text-suave">de {pesos(r.meta)}</span></span>
                   </span>
-                  <Avance hecho={r.recaudado} meta={r.meta} />
-                  <span className="mt-2 flex justify-between gap-3 text-sm text-suave">
-                    {r.clientes} préstamos activos
-                    <span>de {pesos(r.meta)}</span>
-                  </span>
+                  <Avance hecho={r.cobrado} meta={r.meta} />
+                  <span className="mt-1 block text-suave">{r.faltan === 0 ? 'No falta nadie' : r.faltan === 1 ? 'Falta 1 persona' : `Faltan ${r.faltan} personas`}</span>
                 </Link>
               </li>
             ))}
           </ul>
+          <p className="mt-3 text-suave">
+            Hay {activos.length} préstamos y deben {pesos(activos.reduce((s, f) => s + f.saldo, 0))}.
+            {enRecuperacion.length > 0 && ` Aparte, ${pesos(enRecuperacion.reduce((s, f) => s + f.saldo, 0))} en recuperación.`}
+          </p>
         </section>
         <section>
-          <h2 className="mb-3 text-lg font-bold">Los más atrasados</h2>
-          {atrasados.length === 0 ? (
-            <Vacio>Nadie está atrasado hoy.</Vacio>
+          <h2 className="mb-2 text-xl font-bold">Para llamar{paraLlamar.length > 0 && `: ${paraLlamar.length}`}</h2>
+          {paraLlamar.length === 0 ? (
+            <Vacio>Nadie lleva 3 días sin pagar.</Vacio>
           ) : (
-            <ul className="panel divide-y divide-linea">
-              {atrasados.slice(0, 5).map((f) => (
-                <li key={f.id}>
-                  <Link to={`/prestamos/${f.id}`} className="flex items-center justify-between gap-3 p-4 hover:bg-fondo">
-                    <span>
-                      <span className="block font-semibold">{f.cliente.nombre}</span>
-                      <span className="text-sm text-suave">
-                        {f.zona.nombre}, {f.situacion.diasMora} {f.situacion.diasMora === 1 ? 'día' : 'días'} de atraso
-                      </span>
-                    </span>
-                    <span className="text-right">
-                      <span className="block font-semibold">{pesos(f.situacion.atrasado)}</span>
-                      <Estado valor={f.situacion.estado} />
-                    </span>
-                  </Link>
+            <ul className="panel divide-y divide-linea border-l-8 border-l-mal">
+              {paraLlamar.slice(0, 8).map((f) => (
+                <li key={f.id} className="flex flex-wrap items-center justify-between gap-3 p-3 pl-4">
+                  <span>
+                    <Link to={`/prestamos/${f.id}`} className="block text-lg font-bold underline-offset-4 hover:underline">{f.cliente.nombre}</Link>
+                    <span className="font-bold text-mal">{pesos(f.atrasado)}, hace {f.diasAtraso} días</span>
+                  </span>
+                  {f.cliente.telefono && <a className="boton-borde" href={`tel:${f.cliente.telefono.replace(/\s/g, '')}`}><Phone size={18} aria-hidden /> {f.cliente.telefono}</a>}
                 </li>
               ))}
+              {paraLlamar.length > 8 && <li className="p-3 pl-4"><Link to="/prestamos?ver=llamar" className="font-bold text-accion underline">Ver todos en Préstamos</Link></li>}
             </ul>
           )}
         </section>
@@ -107,11 +111,36 @@ export function Inicio() {
   )
 }
 
-function Avance({ hecho, meta }: { hecho: number; meta: number }) {
-  const parte = meta > 0 ? Math.min(1, hecho / meta) : 1
+/** Lo que el dueño pregunta primero: cuánto interés ha dejado el mes. */
+function EsteMes() {
+  const { fichas } = useAlmacen()
+  const [mes, setMes] = useState<ReturnType<typeof sumar> | null>(null)
+  useEffect(() => {
+    let vigente = true
+    const { desde, hasta } = tramoDe('mes', hoy())
+    // Si falla, la pantalla de Cuentas muestra el motivo.
+    traerResumen(desde, hasta).then((f) => vigente && setMes(sumar(f)), () => {})
+    return () => {
+      vigente = false
+    }
+  }, [fichas])
   return (
-    <span className="mt-3 block h-2 overflow-hidden rounded-full bg-linea">
-      <span className="block h-full rounded-full bg-bien" style={{ width: `${parte * 100}%` }} />
+    <Link to="/cuentas" className="mt-4 grid gap-x-8 gap-y-2 rounded-md bg-tinta p-5 text-white hover:bg-marca-2 sm:grid-cols-3">
+      {([['En ' + nombreDelMes(hoy()).split(' ')[0] + ' se ha cobrado', 'cobrado'], ['De interés', 'interes'], ['De capital', 'capital']] as const).map(([titulo, k]) => (
+        <span key={k}>
+          <span className="block font-bold">{titulo}</span>
+          <span className={`text-3xl font-extrabold ${k === 'interes' ? 'text-sol' : ''}`}>{mes ? pesos(mes[k]) : '...'}</span>
+        </span>
+      ))}
+    </Link>
+  )
+}
+
+function Avance({ hecho, meta }: { hecho: number; meta: number }) {
+  const parte = meta > 0 ? Math.min(1, hecho / meta) : 0
+  return (
+    <span className="mt-3 block h-3 overflow-hidden rounded-sm bg-linea">
+      <span className="block h-full bg-bien" style={{ width: `${parte * 100}%` }} />
     </span>
   )
 }
