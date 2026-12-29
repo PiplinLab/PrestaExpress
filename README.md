@@ -48,7 +48,7 @@ Está en https://prestaexpress.pages.dev (Cloudflare Pages, proyecto `prestaexpr
 
 | Carpeta | Contenido |
 | --- | --- |
-| `src/dominio` | Reglas del negocio sin pantalla: cuotas, mora, tasa efectiva anual y fechas |
+| `src/dominio` | Reglas del negocio sin pantalla: cuotas, días de pago, interés y periodos |
 | `src/datos` | Sesión, conexión con Supabase, consultas y operaciones |
 | `src/paginas` | Una pantalla por archivo |
 | `src/ui` | Piezas compartidas: menú, firma y campos |
@@ -60,25 +60,35 @@ Las listas salen de una sola consulta, `tablero()`, que cada pantalla lee con `u
 ## Reglas
 
 - El dinero va en pesos enteros y las cuotas suman exactamente el total.
-- La solicitud larga es para créditos nuevos y la corta para renovaciones. Sus campos están en `src/dominio/formato.ts`.
+- La solicitud se llena por pasos y se imprime como el papel. La larga es para préstamos nuevos y la corta para renovaciones y acuerdos. Sus campos están en `src/dominio/formato.ts`.
+- Las pantallas usan las palabras del negocio: ruta, fiador, cuota, abono, cuadre. Sin términos técnicos.
 - Saldo, atraso y mora se calculan a partir de los pagos; nunca se escriben a mano.
 - Un pago no se edita ni se borra: se anula y queda en el historial.
 - "Hoy" es siempre la fecha de Colombia.
-- El negocio decide el interés. La solicitud muestra la tasa efectiva anual, pero no la compara con el tope de usura.
+- El negocio decide el interés. No se compara con el tope de usura. La tasa efectiva anual se guarda en la base, pero no se muestra.
 - Ningún dato real de clientes entra al repositorio, ni siquiera en pruebas.
 
 ## Base de datos
 
-Las pantallas leen las tablas, pero no escriben en ellas: todo cambio pasa por una función (`crear_solicitud`, `aprobar_solicitud`, `entregar_credito`, `registrar_pago`, `validar_pagos`, `cerrar_cuadre`...) que revisa permisos y guarda todo o nada.
+Las pantallas leen las tablas, pero no escriben en ellas: todo cambio pasa por una función (`crear_solicitud`, `aprobar_solicitud`, `entregar_credito`, `registrar_pago`, `registrar_abono`, `validar_pagos`, `cerrar_cuadre`...) que revisa permisos y guarda todo o nada.
 
 | Rol | Puede |
 | --- | --- |
-| Gerencia | Todo. Solo gerencia aprueba, anula, da descuentos, marca cartera en recuperación y ve los ingresos por ruta |
-| Administración | Entregar créditos aprobados, validar pagos, cerrar cuadres y llevar la caja |
+| Gerencia | Todo. Solo gerencia aprueba, anula, da descuentos, y marca cartera en recuperación |
+| Administración | Entregar créditos aprobados, anotar y validar pagos, cerrar cuadres, llevar la caja y ver las cuentas por ruta |
 | Supervisor | Lo mismo que un cobrador, en las zonas que tenga asignadas |
 | Cobrador | Ver sus zonas, tomar solicitudes y registrar pagos |
 
-Hay tres tipos de crédito: `cuotas` (capital más interés), `solo_interes` (el interés corre por día y el capital baja con abonos) y `acuerdo` (reparte una deuda sin interés nuevo). Una renovación es un crédito nuevo que cancela el anterior y entrega la diferencia.
+### El interés
+
+Sale del Excel del negocio y de lo que explicaron en los audios.
+
+- **Cuotas**: el interés es capital × interés mensual × meses. $5.000.000 al 10 % por 3 meses son $6.500.000, en las cuotas que se acuerden. Las cuotas suben al mil siguiente y la última lleva la diferencia. Cada pago se reparte en la misma proporción del préstamo (la hoja del cliente y el Balance Zona hacen lo mismo).
+- **Solo interés**: cada fecha de pago cobra el interés completo del periodo sobre el capital que se debe. El saldo es el capital más ese interés y no se mueve hasta que abonen. Al anotar el pago se dice cuánto es interés y cuánto abona. El Balance Zona del Excel repartía estos pagos en proporción y por eso mostraba menos interés del real; aquí todo el pago de interés cuenta como interés.
+- **Días de pago**: `primer_pago`, `dia_pago` y `num_cuotas`. Mensual, un día del mes; quincenal, dos días separados por 15 (el 1 y el 16); semanal, un día de la semana. Si un mes no tiene ese día, paga el último.
+- **Cuentas por ruta**: `resumen_rutas(desde, hasta)` da por ruta y día lo cobrado, su interés, su capital y lo que tocaba cobrar. Lo que se cancela al renovar va aparte, porque no es plata que entró.
+
+Hay tres tipos de crédito: `cuotas`, `solo_interes` y `acuerdo` (reparte una deuda sin interés nuevo). Una renovación es un crédito nuevo que cancela el anterior y entrega la diferencia.
 
 - Cada pago guarda por separado capital, interés y mora. El negocio no cobra mora, así que viene apagada en `ajustes`.
 - Un pago tomado sin señal se acepta hasta 7 días después. Si ese cuadre ya se cerró, el dinero entra al de hoy o al de mañana (`fecha_caja`).
@@ -87,7 +97,7 @@ Hay tres tipos de crédito: `cuotas` (capital más interés), `solo_interes` (el
 - Los créditos viejos que solo tienen resumen van en `creditos_historicos` y no suman en la cartera.
 - La vista `saldos` marca `llamar` a los 3 días de atraso.
 - Un día no se cierra si faltan pagos por validar.
-- El cálculo de cuotas y tasa existe en `src/dominio/credito.ts` y en SQL. Si cambia uno hay que cambiar el otro; las pruebas los comparan.
+- El cálculo de cuotas y fechas existe en `src/dominio/credito.ts` y en SQL. Si cambia uno hay que cambiar el otro; las pruebas los comparan.
 - Las migraciones de `supabase/migrations` ya están instaladas: no se editan, cada cambio va en un archivo nuevo.
 - La tabla `topes_tasa` solo limita la mora, que está apagada. Para activarla hay que registrar ahí el tope de cada mes.
 
@@ -95,7 +105,6 @@ Hay tres tipos de crédito: `cuotas` (capital más interés), `solo_interes` (el
 
 - Texto legal de la solicitud y de la autorización de datos: lo revisa un abogado.
 - Si los domingos y festivos se cobran. Por ahora el pago diario cuenta todos los días.
-- Guardar en la tablet los pagos sin señal: la base ya los recibe, falta la pantalla.
 - Registro de llamadas y mensajes de cobro con los límites de la Ley 2300 de 2023.
 - Datos y foto de la letra de cambio: la base ya los recibe, falta la pantalla.
 - Captura de huella: depende de la tablet y del lector, y necesita su propia autorización.

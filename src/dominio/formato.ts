@@ -75,5 +75,27 @@ const corto = [
   campo('familiar1_nombre', 'Ref. familiar', 12),
 ]
 
-/** Solicitud corta. La usamos para renovar; falta que el negocio lo confirme. */
+/** Solicitud corta, para renovar y para los acuerdos de pago. */
 export const CORTO = { deudor: corto, codeudor: corto }
+
+/** Cómo se pregunta cada campo al llenarlo por pasos. En la hoja impresa sale la etiqueta del papel. */
+const PREGUNTAS: Record<string, string> = {
+  cedula: 'Número de cédula', expedida: 'Dónde la sacó', nombre: 'Nombre completo', sexo: 'Sexo', situacion: 'En qué trabaja hoy',
+  ocupacion: 'Profesión u oficio', empresa: 'Nombre de la empresa o negocio', cargo: 'Qué cargo tiene', division: 'En qué área',
+  antiguedad: 'Cuánto tiempo lleva ahí', direccion_trabajo: 'Dirección del trabajo', barrio_trabajo: 'Barrio del trabajo',
+  ciudad_trabajo: 'Ciudad del trabajo', telefono_trabajo: 'Teléfono del trabajo', telefono: 'Celular', fijo: 'Otro teléfono',
+  direccion: 'Dirección de la casa', ciudad: 'Ciudad', barrio: 'Barrio',
+  familiar1_nombre: 'Nombre de un familiar', familiar2_nombre: 'Nombre de otro familiar', comercial_nombre: 'Nombre de un negocio que lo conozca',
+}
+const RESTO: Record<string, string> = { direccion: 'Su dirección', telefono: 'Su teléfono' }
+export const pregunta = (c: CampoFormato) => PREGUNTAS[c.clave] ?? RESTO[c.clave.split('_')[1] ?? ''] ?? c.etiqueta
+
+const QUIEN = ['cedula', 'expedida', 'nombre', 'sexo', 'telefono', 'fijo', 'direccion', 'barrio', 'ciudad']
+const esReferencia = (clave: string) => /^(familiar|comercial)/.test(clave)
+
+/** Los mismos campos del papel, repartidos para llenar de a pocos: quién es, su trabajo y sus referencias. */
+export const enPasos = (campos: CampoFormato[]) => ({
+  quien: QUIEN.flatMap((clave) => campos.find((c) => c.clave === clave) ?? []),
+  trabajo: campos.filter((c) => !QUIEN.includes(c.clave) && !esReferencia(c.clave)),
+  referencias: campos.filter((c) => esReferencia(c.clave)),
+})

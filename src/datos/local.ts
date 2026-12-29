@@ -1,4 +1,5 @@
 import type { Pesos } from '../dominio/dinero'
+import { interesDelPeriodo, parteInteres } from '../dominio/credito'
 import { hoy, type Fecha } from '../dominio/fechas'
 import type { Credito, Medio, ResultadoVisita, Tablero, Usuario } from './tipos'
 
@@ -15,6 +16,8 @@ const leer = <T,>(clave: string): T | null => {
 }
 
 const USUARIO = 'presta-usuario'
+/** La solicitud a medio llenar. */
+export const BORRADOR = 'presta-solicitud'
 const COPIA = 'presta-copia'
 const COBROS = (usuario: string) => `presta-cobros-${usuario}`
 
@@ -39,6 +42,7 @@ export const leerCopia = (usuario: string) => {
 /** Borra los datos de clientes. Los cobros sin enviar se quedan hasta que su dueño vuelva a entrar. */
 export function olvidar() {
   localStorage.removeItem(USUARIO)
+  sessionStorage.removeItem(BORRADOR)
   localStorage.removeItem(COPIA)
 }
 
@@ -52,12 +56,33 @@ type Comun = {
   estado: 'espera' | 'enviado' | 'rechazado'
   motivo?: string
 }
-export type Cobro = Comun & ({ tipo: 'pago'; valor: Pesos; medio: Medio } | { tipo: 'visita'; resultado: ResultadoVisita })
+export type PagoNuevo = {
+  tipo: 'pago'
+  valor: Pesos
+  medio: Medio
+  /** Solo interés: cuánto del valor abona al capital. El resto es interés. */
+  aCapital?: Pesos
+}
+export type Cobro = Comun & (PagoNuevo | { tipo: 'visita'; resultado: ResultadoVisita })
 
 export const leerCobros = (usuario: string) => leer<Cobro[]>(COBROS(usuario)) ?? []
 export const escribirCobros = (usuario: string, cobros: Cobro[]) =>
   cobros.length ? localStorage.setItem(COBROS(usuario), JSON.stringify(cobros)) : localStorage.removeItem(COBROS(usuario))
 export const esDeCobros = (clave: string | null, usuario: string) => clave === COBROS(usuario)
+
+/** Lo que queda debiendo después de un pago. Es lo mismo que calcula la base al recibirlo. */
+export function saldosTras(c: Credito, p: Pick<PagoNuevo, 'valor' | 'aCapital'>) {
+  if (c.tipo !== 'solo_interes') {
+    const saldo = Math.max(0, c.saldo - p.valor)
+    const saldoInteres = c.total ? parteInteres(saldo, c.total - c.capital, c.total) : 0
+    return { saldo, saldoInteres, saldoCapital: saldo - saldoInteres }
+  }
+  const saldoCapital = Math.max(0, c.saldoCapital - (p.aCapital ?? 0))
+  const falta = c.saldoInteres - (p.valor - (p.aCapital ?? 0))
+  // Pagado el interés pendiente, empieza a contar el del siguiente periodo.
+  const saldoInteres = falta > 0 ? falta : interesDelPeriodo(saldoCapital, c.tasaDiaria, c.frecuencia)
+  return { saldo: saldoCapital + saldoInteres, saldoInteres, saldoCapital }
+}
 
 /** Muestra los cobros que faltan por enviar como si ya estuvieran en la base. */
 export function aplicarCobros(creditos: Credito[], cobros: Cobro[], dia: Fecha): Credito[] {
@@ -65,29 +90,32 @@ export function aplicarCobros(creditos: Credito[], cobros: Cobro[], dia: Fecha):
     for (const x of cobros) {
       if (x.creditoId !== c.id || x.estado === 'rechazado') continue
       if (x.tipo === 'visita') c = x.fecha === dia ? { ...c, visitaHoy: x.resultado } : c
-      else
+      else {
+        const interes = x.valor - (x.aCapital ?? 0)
         c = {
           ...c,
-          saldo: Math.max(0, c.saldo - x.valor),
+          ...saldosTras(c, x),
           pagado: c.pagado + x.valor,
-          atrasado: Math.max(0, c.atrasado - x.valor),
-          porCobrar: Math.max(0, c.porCobrar - x.valor),
+          atrasado: Math.max(0, c.atrasado - interes),
+          porCobrar: Math.max(0, c.porCobrar - interes),
           pagadoHoy: c.pagadoHoy + (x.fecha === dia ? x.valor : 0),
+          ultimoPago: x.fecha,
         }
+      }
     }
     return c
   })
 }
 
 /**
- * Una copia de otro día no sabe lo que vence hoy. Quita las visitas de ese día y vuelve
- * a poner en la ruta a los que pagan a diario.
+ * Una copia de otro día no sabe lo que vence hoy. Quita las visitas de ese día y pone
+ * en la ruta a los que ya les llegó la fecha de pago.
  */
 export function ponerAlDia({ fecha, tablero }: Copia, dia: Fecha): Tablero {
   if (fecha === dia) return tablero
   const creditos = tablero.creditos.map((c) => ({
     ...c, pagadoHoy: 0, visitaHoy: null,
-    porCobrar: c.frecuencia === 'diario' ? Math.min(c.saldo, Math.max(c.porCobrar, c.valorCuota)) : c.porCobrar,
+    porCobrar: c.proximoPago && c.proximoPago <= dia ? Math.min(c.saldo, Math.max(c.porCobrar, c.valorCuota)) : c.porCobrar,
   }))
   return { ...tablero, creditos }
 }

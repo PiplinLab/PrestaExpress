@@ -6,17 +6,18 @@ import { anularPago, darDescuento, marcarRecuperacion } from '../datos/operacion
 import { useUsuario } from '../datos/sesion'
 import { pedir, supabase, textoDe } from '../datos/supabase'
 import type { ResultadoVisita } from '../datos/tipos'
-import { FRECUENCIAS } from '../dominio/credito'
+import { cuandoPaga, mensualDe } from '../dominio/credito'
 import { pesos } from '../dominio/dinero'
-import { fechaCorta, hoy } from '../dominio/fechas'
+import { fechaConDia, fechaCorta, hoy } from '../dominio/fechas'
 import { Aviso, CampoPesos, Cargando, ConMotivo, Dato, Estado, Titulo, Vacio } from '../ui/piezas'
-import { RegistrarPago, RESULTADOS } from '../ui/RegistrarPago'
+import { BotonRecibo } from '../ui/Recibo'
+import { MEDIOS_PAGO, RegistrarPago, RESULTADOS } from '../ui/RegistrarPago'
 import { useAccion } from '../ui/useAccion'
 import { NoExiste } from './NoExiste'
 
 type Cuota = { numero: number; vence: string; valor: number }
 type Pago = {
-  id: string; fecha: string; valor: number; interes: number; medio: string; nota: string; registrado_en: string
+  id: string; fecha: string; valor: number; capital: number; interes: number; medio: string; nota: string; registrado_en: string
   pago_anulaciones: { motivo: string } | null
   pago_validaciones: { validado_en: string } | null
 }
@@ -31,7 +32,7 @@ async function traerHistoria(id: string): Promise<Historia> {
   const [cuotas, pagos, visitas] = await Promise.all([
     pedir(supabase.from('cuotas').select('numero, vence, valor').eq('credito_id', id).order('numero').returns<Cuota[]>()),
     pedir(supabase.from('pagos')
-      .select('id, fecha, valor, interes, medio, nota, registrado_en, pago_anulaciones(motivo), pago_validaciones(validado_en)')
+      .select('id, fecha, valor, capital, interes, medio, nota, registrado_en, pago_anulaciones(motivo), pago_validaciones(validado_en)')
       .eq('credito_id', id).order('registrado_en', { ascending: false }).returns<Pago[]>()),
     pedir(supabase.from('visitas').select('id, fecha, resultado, registrada_en').eq('credito_id', id).returns<Visita[]>()),
   ])
@@ -58,30 +59,32 @@ export function DetallePrestamo() {
 
   return (
     <>
-      <Link to="/prestamos" className="mb-3 inline-flex min-h-11 items-center gap-2 font-medium text-marca-2">
+      <Link to="/prestamos" className="mb-3 inline-flex min-h-11 items-center gap-2 font-bold text-accion">
         <ArrowLeft size={18} aria-hidden /> Préstamos
       </Link>
       <Titulo detalle={`Código ${f.codigo}, ${f.zona.nombre}${f.enRecuperacion ? ', en recuperación' : ''}`} accion={<Estado valor={f.estado} />}>{f.cliente.nombre}</Titulo>
 
       <dl className="panel grid grid-cols-2 gap-5 p-5 md:grid-cols-4">
-        <Dato nombre="Saldo"><span className="text-2xl">{pesos(f.saldo)}</span></Dato>
-        <Dato nombre="Atrasado"><span className={`text-2xl ${f.atrasado > 0 ? 'text-mal' : ''}`}>{pesos(f.atrasado)}</span></Dato>
-        <Dato nombre="Pagado"><span className="text-2xl">{pesos(f.pagado)}</span></Dato>
-        <Dato nombre="Días de atraso"><span className="text-2xl">{f.diasAtraso}</span></Dato>
-        <Dato nombre="Prestado">{pesos(f.capital)}</Dato>
+        <Dato nombre="Debe"><span className="text-3xl">{pesos(f.saldo)}</span></Dato>
+        <Dato nombre="Atrasado"><span className={`text-3xl ${f.atrasado > 0 ? 'text-mal' : ''}`}>{pesos(f.atrasado)}</span></Dato>
+        <Dato nombre="Ha pagado"><span className="text-3xl">{pesos(f.pagado)}</span></Dato>
+        <Dato nombre="Días atrasado"><span className="text-3xl">{f.diasAtraso}</span></Dato>
+        <Dato nombre="Se le prestó">{pesos(f.capital)}{f.tasaDiaria > 0 && `, al ${mensualDe(f.tasaDiaria)} % al mes`}</Dato>
         {f.total !== null
-          ? <Dato nombre="Total con intereses">{pesos(f.total)}</Dato>
-          : <Dato nombre="Capital que debe">{pesos(f.saldoCapital)}</Dato>}
-        <Dato nombre={f.tipo === 'solo_interes' ? 'Interés de cada pago' : 'Cuota'}>{pesos(f.valorCuota)} {FRECUENCIAS[f.frecuencia].nombre.toLowerCase()}</Dato>
-        <Dato nombre="Plazo">{fechaCorta(f.desembolso)} {f.termina ? `a ${fechaCorta(f.termina)}` : 'en adelante'}</Dato>
+          ? <Dato nombre="Total con el interés">{pesos(f.total)}</Dato>
+          : <Dato nombre="Falta que abone">{pesos(f.saldoCapital)}</Dato>}
+        <Dato nombre={f.tipo === 'solo_interes' ? 'Interés que paga' : 'Cuota'}>{pesos(f.valorCuota)}</Dato>
+        <Dato nombre="Cuándo paga">{cuandoPaga(f)}</Dato>
+        <Dato nombre="Próximo pago">{f.proximoPago ? fechaConDia(f.proximoPago) : 'Ninguno'}</Dato>
+        <Dato nombre="Empezó y termina">{fechaCorta(f.desembolso)} {f.termina ? `a ${fechaCorta(f.termina)}` : 'hasta que abone todo'}</Dato>
         <Dato nombre="Teléfono">{f.cliente.telefono || 'Sin teléfono'}</Dato>
         <Dato nombre="Dirección">{f.cliente.direccion || 'Sin dirección'}</Dato>
-        <Dato nombre="Codeudor">{f.codeudor ? `${f.codeudor.nombre} ${f.codeudor.telefono}` : 'Sin codeudor'}</Dato>
+        <Dato nombre="Fiador">{f.codeudor ? `${f.codeudor.nombre} ${f.codeudor.telefono}` : 'Sin fiador'}</Dato>
       </dl>
 
       {f.saldo > 0 && (
         <section className="panel mt-4 p-5">
-          <h2 className="mb-3 text-lg font-bold">Registrar un pago</h2>
+          <h2 className="mb-3 text-xl font-bold">Anotar un pago</h2>
           <RegistrarPago key={f.pagado} ficha={f} completo />
         </section>
       )}
@@ -92,7 +95,7 @@ export function DetallePrestamo() {
       {historia && (
         <div className="mt-8 grid items-start gap-8 lg:grid-cols-[3fr_2fr]">
           <Cuotas ficha={f} cuotas={historia.cuotas} />
-          <Movimientos historia={historia} />
+          <Movimientos ficha={f} historia={historia} />
         </div>
       )}
     </>
@@ -107,7 +110,7 @@ function Gerencia({ ficha: f }: { ficha: Ficha }) {
   if (rol !== 'gerencia') return null
   return (
     <details className="panel mt-4 p-5">
-      <summary className="min-h-8 cursor-pointer font-semibold">Descuento y recuperación</summary>
+      <summary className="min-h-8 cursor-pointer font-bold">Descuento y recuperación</summary>
       <div className="mt-4 flex flex-wrap items-end gap-3">
         <div className="w-44"><CampoPesos etiqueta="Valor del descuento" valor={descuento} alCambiar={setDescuento} /></div>
         {descuento > 0 && descuento <= f.saldo && (
@@ -115,7 +118,7 @@ function Gerencia({ ficha: f }: { ficha: Ficha }) {
         )}
       </div>
       <button className="boton-borde mt-4" disabled={ocupado} onClick={() => hacer(() => marcarRecuperacion(f.id, !f.enRecuperacion))}>
-        {f.enRecuperacion ? 'Devolver a la cartera normal' : 'Pasar a recuperación'}
+        {f.enRecuperacion ? 'Sacar de recuperación' : 'Pasar a recuperación'}
       </button>
       {error && <Aviso>{error}</Aviso>}
     </details>
@@ -126,21 +129,21 @@ function Cuotas({ ficha: f, cuotas }: { ficha: Ficha; cuotas: Cuota[] }) {
   if (cuotas.length === 0)
     return (
       <section>
-        <h2 className="mb-3 text-lg font-bold">Solo interés</h2>
-        <p className="panel p-5">El interés corre cada día sobre el capital que debe. Lo que pague de más baja el capital.</p>
+        <h2 className="mb-3 text-xl font-bold">Solo interés</h2>
+        <p className="panel p-5">{cuandoPaga(f)} paga {pesos(f.valorCuota)} de interés. Lo prestado no baja hasta que abone; cuando abona, el interés siguiente también baja.</p>
       </section>
     )
   let cubierto = f.pagado
   return (
     <section>
-      <h2 className="mb-3 text-lg font-bold">Tarjeta de cuotas</h2>
+      <h2 className="mb-3 text-xl font-bold">Tarjeta de cuotas</h2>
       <ol className="grid grid-cols-[repeat(auto-fill,minmax(5.5rem,1fr))] gap-2">
         {cuotas.map((q) => {
           cubierto -= q.valor
           const pagada = cubierto >= 0
           const tarde = !pagada && q.vence < hoy()
           return (
-            <li key={q.numero} className={`rounded-lg border p-2 text-sm ${pagada ? 'border-transparent bg-bien-fondo text-bien' : tarde ? 'border-transparent bg-mal-fondo text-mal' : 'border-linea bg-white'}`}>
+            <li key={q.numero} className={`rounded-md border p-2 text-sm ${pagada ? 'border-transparent bg-bien-fondo text-bien' : tarde ? 'border-transparent bg-mal-fondo text-mal' : 'border-linea bg-white'}`}>
               <span className="flex justify-between"><strong>{q.numero}</strong>{pagada ? 'Pagada' : tarde ? 'Debe' : ''}</span>
               <span className="block">{pesos(q.valor)}</span>
               <span className="block opacity-85">{fechaCorta(q.vence).replace(/ de \d{4}$/, '')}</span>
@@ -152,7 +155,7 @@ function Cuotas({ ficha: f, cuotas }: { ficha: Ficha; cuotas: Cuota[] }) {
   )
 }
 
-function Movimientos({ historia: { pagos, visitas } }: { historia: Historia }) {
+function Movimientos({ ficha: f, historia: { pagos, visitas } }: { ficha: Ficha; historia: Historia }) {
   const { rol } = useUsuario()
   const { ocupado, error, hacer } = useAccion()
   const todo = [
@@ -160,9 +163,12 @@ function Movimientos({ historia: { pagos, visitas } }: { historia: Historia }) {
     ...visitas.map((v) => ({ en: v.registrada_en, fecha: v.fecha, id: v.id, pago: null, visita: v })),
   ].sort((a, b) => b.fecha.localeCompare(a.fecha) || b.en.localeCompare(a.en))
 
+  // El recibo muestra el saldo de ahora, así que solo sale en el último pago.
+  const ultimo = pagos.find((p) => !p.pago_anulaciones)
+
   return (
     <section>
-      <h2 className="mb-3 text-lg font-bold">Pagos y visitas</h2>
+      <h2 className="mb-3 text-xl font-bold">Pagos y visitas</h2>
       {error && <Aviso>{error}</Aviso>}
       {todo.length === 0 ? (
         <Vacio>Todavía no hay pagos ni visitas.</Vacio>
@@ -175,14 +181,15 @@ function Movimientos({ historia: { pagos, visitas } }: { historia: Historia }) {
                 <span>
                   {fechaCorta(fecha)}
                   {p && (
-                    <span className="block text-sm text-suave">
-                      {MEDIOS[p.medio]}{p.nota && `: ${p.nota}`}
-                      {anulado ? `. Anulado: ${anulado.motivo}` : ['efectivo', 'transferencia'].includes(p.medio) && !p.pago_validaciones && ', sin validar'}
+                    <span className="block text-suave">
+                      {!anulado && `${pesos(p.interes)} de interés y ${pesos(p.capital)} de capital. `}{MEDIOS[p.medio]}{p.nota && `: ${p.nota}`}
+                      {anulado ? `. Anulado: ${anulado.motivo}` : ['efectivo', 'transferencia'].includes(p.medio) && !p.pago_validaciones && ', falta el visto bueno'}
                     </span>
                   )}
                 </span>
-                {visita && <span className="font-semibold text-mal">{RESULTADOS[visita.resultado]}</span>}
-                {p && <span className={anulado ? 'text-suave line-through' : 'font-semibold'}>{pesos(p.valor)}</span>}
+                {visita && <span className="font-bold text-mal">{RESULTADOS[visita.resultado]}</span>}
+                {p && <span className={anulado ? 'text-suave line-through' : 'font-bold'}>{pesos(p.valor)}</span>}
+                {p && p === ultimo && p.medio in MEDIOS_PAGO && <BotonRecibo ficha={f} pago={{ ...p, antes: f.saldo + p.valor, despues: f.saldo }} />}
                 {p && !anulado && rol === 'gerencia' && p.medio !== 'renovacion' && (
                   <ConMotivo boton="Anular" confirmar="Anular pago" ocupado={ocupado} alConfirmar={(m) => hacer(() => anularPago(p.id, m))} />
                 )}

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { PGlite } from '@electric-sql/pglite'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { crearPlan, FRECUENCIAS, tasaEfectivaAnual, type Frecuencia } from '../../src/dominio/credito'
+import { crearPlan, diariaDeMensual, fechaDePago, FRECUENCIAS, type Frecuencia } from '../../src/dominio/credito'
 import { hoy, sumarDias } from '../../src/dominio/fechas'
 import { como, crearBase } from './base'
 
@@ -63,7 +63,10 @@ async function envejecer(credito: string, dias: number) {
   await db.query('update creditos set desembolso = desembolso - $2::int where id = $1', [credito, dias])
   await db.exec('alter table cuotas disable trigger fijo')
   await db.query('update cuotas set vence = vence - $2::int where credito_id = $1', [credito, dias])
-  await db.exec('alter table cuotas enable trigger fijo')
+  await db.exec('alter table cuotas enable trigger fijo; alter table condiciones disable trigger fijo')
+  await db.query(`update condiciones set primer_pago = primer_pago - $2::int,
+    dia_pago = case frecuencia when 'mensual' then extract(day from primer_pago - $2::int) end where credito_id = $1 and tipo = 'solo_interes'`, [credito, dias])
+  await db.exec('alter table condiciones enable trigger fijo')
 }
 
 const situacion = async (credito: string, quien = gerente) =>
@@ -72,28 +75,38 @@ const situacion = async (credito: string, quien = gerente) =>
 const pagar = (quien: string | null, credito: string, valor: number, id: string = randomUUID(), fecha = hoy(), mora = 0) =>
   como(db, quien)(`select registrar_pago($1, $2, $3, $4, 'efectivo', $5)`, [id, credito, valor, fecha, mora]).then(() => id)
 
+const abonar = (quien: string, credito: string, interes: number, capital: number, id: string = randomUUID()) =>
+  como(db, quien)(`select registrar_abono($1, $2, $3, $4, $5, 'efectivo')`, [id, credito, interes, capital, hoy()]).then(() => id)
+
 const partes = async (pago: string) =>
   (await db.query('select capital, interes, mora, mora_cobrador from pagos where id = $1', [pago])).rows[0]
 
 const saldo = async (credito: string) => Number((await situacion(credito)).saldo)
 
 describe('cálculo', () => {
-  it('la base y la aplicación calculan las mismas cuotas y tasas', async () => {
+  it('la base y la aplicación calculan las mismas cuotas', async () => {
     for (const frecuencia of Object.keys(FRECUENCIAS) as Frecuencia[])
-      for (const capital of [150_000, 333_333, 1_500_000])
-        for (const plazoDias of [25, 32, 60])
-          for (const tasaDiaria of [0, 0.0003, 0.005]) {
-            const plan = crearPlan({ capital, tasaDiaria, plazoDias, frecuencia }, '2026-01-10')
+      for (const capital of [150_000, 333_333, 5_000_000])
+        for (const [plazoDias, numCuotas] of [[25, 3], [30, 4], [90, 12]] as const)
+          for (const tasaDiaria of [0, 0.0003, 0.1 / 30]) {
+            const diaPago = frecuencia === 'mensual' ? 31 : frecuencia === 'quincenal' ? 15 : null
+            const plan = crearPlan({ capital, tasaDiaria, plazoDias, numCuotas, frecuencia, primerPago: '2026-01-31', diaPago: frecuencia === 'quincenal' ? 15 : diaPago })
             const { rows } = await db.query<{ numero: number; vence: string; valor: number }>(
-              `select numero, vence::text, valor from privado.plan_cuotas($1, $2, $3, $4, '2026-01-10')`, [capital, tasaDiaria, plazoDias, frecuencia])
+              `select numero, vence::text, valor from privado.plan_pagos($1, $2, $3, $4, '2026-01-31', $5, $6)`, [capital, tasaDiaria, plazoDias, frecuencia, diaPago, numCuotas])
             expect(rows).toEqual(plan.cuotas)
             const partes = await db.query<{ i: number; ok: boolean }>(
-              `select sum(interes)::int as i, bool_and(interes >= 0 and capital >= 0) as ok from privado.plan_cuotas($1, $2, $3, $4, '2026-01-10')`, [capital, tasaDiaria, plazoDias, frecuencia])
+              `select sum(interes)::int as i, bool_and(interes >= 0 and capital >= 0) as ok from privado.plan_pagos($1, $2, $3, $4, '2026-01-31', $5, $6)`, [capital, tasaDiaria, plazoDias, frecuencia, diaPago, numCuotas])
             expect(partes.rows[0]).toEqual({ i: plan.interes, ok: true })
-            const ea = await db.query<{ ea: number }>(`select privado.tasa_ea('cuotas', $1, $2, $3, $4) as ea`, [capital, tasaDiaria, plazoDias, frecuencia])
-            const esperada = tasaEfectivaAnual(capital, plan, '2026-01-10')
-            expect(Math.abs(ea.rows[0]!.ea - esperada)).toBeLessThan(1e-6 * (1 + esperada))
           }
+  })
+
+  it('la base y la aplicación ponen los pagos en las mismas fechas', async () => {
+    const casos = [['mensual', '2026-01-30', 30], ['mensual', '2026-12-05', 5], ['quincenal', '2026-01-16', 1], ['quincenal', '2028-02-29', 15], ['quincenal', '2026-12-15', 15],
+      ['semanal', '2026-12-26', null], ['diario', '2026-12-26', null]] as const
+    for (const [frecuencia, primerPago, diaPago] of casos) {
+      const { rows } = await db.query(`select privado.fecha_pago($1, $2, $3, n)::text as f from generate_series(1, 40) n`, [primerPago, diaPago, frecuencia])
+      expect(rows).toEqual(Array.from({ length: 40 }, (_, n) => ({ f: fechaDePago({ frecuencia, primerPago, diaPago }, n + 1) })))
+    }
   })
 })
 
@@ -239,22 +252,78 @@ describe('tipos de crédito', () => {
     expect(rows).toEqual([{ capital: 333_333, interes: Math.round(333_333 * 0.0003 * 30) }])
   })
 
-  it('en solo interés, el capital baja solo con abonos y el interés sigue al capital', async () => {
-    const credito = await entregar(zona1, { tipo: 'solo_interes', capital: 1_000_000, tasa: 0.0005, frecuencia: 'mensual' })
-    await envejecer(credito, 34)
-    // 34 días x $500; el corte del día 30 venció hace 4.
-    expect(await situacion(credito)).toMatchObject({ saldo_capital: 1_000_000, saldo_interes: 17_000, atrasado: 15_000, dias_mora: 4, llamar: true })
-    expect(await partes(await pagar(cobrador, credito, 15_000))).toMatchObject({ capital: 0, interes: 15_000 })
-    expect(await situacion(credito)).toMatchObject({ saldo_capital: 1_000_000, atrasado: 0, dias_mora: 0 })
-    expect(await partes(await pagar(cobrador, credito, 402_000))).toMatchObject({ capital: 400_000, interes: 2_000 })
-    const { rows } = await db.query<{ i: number }>('select privado.interes_causado($1, $2) as i', [credito, sumarDias(hoy(), 10)])
-    expect(Number(rows[0]!.i)).toBe(17_000 + 10 * 300)
+  it('en cuotas, cada pago lleva la proporción del préstamo, como en el Excel', async () => {
+    // $5.500.000 que se vuelven $8.000.000: de $30.000 son capital $20.625.
+    const credito = await entregar(zona1, { capital: 5_500_000, tasa: 2_500_000 / 5_500_000 / 100, plazo: 100, frecuencia: 'semanal' })
+    expect(await saldo(credito)).toBe(8_000_000)
+    expect(await partes(await pagar(cobrador, credito, 30_000))).toMatchObject({ capital: 20_625, interes: 9_375 })
+    expect(await partes(await pagar(cobrador, credito, 30_000))).toMatchObject({ capital: 20_625, interes: 9_375 })
   })
 
-  it('el 5 % mensual sobre un millón son $50.000 exactos', async () => {
-    const credito = await entregar(zona1, { tipo: 'solo_interes', capital: 1_000_000, tasa: 0.05 / 30, frecuencia: 'mensual', modalidad: 'popular_urbano' })
+  it('en solo interés cada fecha cobra el interés completo y el capital no se mueve hasta que abonan', async () => {
+    const credito = await entregar(zona1, { tipo: 'solo_interes', capital: 2_500_000, tasa: diariaDeMensual(0.08), frecuencia: 'mensual' })
+    // Recién entregado ya muestra 2.700, como el Excel.
+    expect(await situacion(credito)).toMatchObject({ saldo: 2_700_000, saldo_capital: 2_500_000, atrasado: 0 })
+    await envejecer(credito, 34)
+    expect(await situacion(credito)).toMatchObject({ saldo: 2_700_000, atrasado: 200_000, dias_mora: 4, llamar: true })
+    // Todo es interés, no una proporción.
+    expect(await partes(await pagar(cobrador, credito, 200_000))).toMatchObject({ capital: 0, interes: 200_000 })
+    expect(await situacion(credito)).toMatchObject({ saldo: 2_700_000, atrasado: 0, dias_mora: 0 })
+    // Abona un millón: la próxima fecha cobra sobre 1.500.
+    await abonar(cobrador, credito, 0, 1_000_000)
+    expect(await situacion(credito)).toMatchObject({ saldo_capital: 1_500_000, saldo_interes: 120_000, saldo: 1_620_000 })
+  })
+
+  it('en solo interés, adelantar el interés no cobra dos veces la misma fecha', async () => {
+    const credito = await entregar(zona1, { tipo: 'solo_interes', capital: 1_000_000, tasa: diariaDeMensual(0.1), frecuencia: 'mensual' })
+    await abonar(cobrador, credito, 100_000, 400_000)
+    expect(await situacion(credito)).toMatchObject({ saldo_capital: 600_000, saldo_interes: 60_000 })
     await envejecer(credito, 30)
-    expect(await situacion(credito)).toMatchObject({ saldo_interes: 50_000 })
+    // Hoy toca la fecha que ya pagó: no hay nada por cobrar.
+    const { rows } = await db.query<{ p: number }>('select privado.por_cobrar($1, $2)::int as p', [credito, hoy()])
+    expect(rows).toEqual([{ p: 0 }])
+  })
+
+  it('dos meses sin pagar deben dos intereses, y se puede cerrar pagando capital e interés', async () => {
+    const credito = await entregar(zona1, { tipo: 'solo_interes', capital: 1_000_000, tasa: diariaDeMensual(0.1), frecuencia: 'semanal' })
+    await envejecer(credito, 14)
+    // Semanas de $23.333: vencieron la de hace 7 días y la de hoy.
+    expect(await situacion(credito)).toMatchObject({ saldo_interes: 46_666, atrasado: 23_333, dias_mora: 7 })
+    await expect(abonar(cobrador, credito, 0, 1_000_000)).rejects.toThrow('falta el interés')
+    await expect(abonar(cobrador, credito, 0, 1_000_001)).rejects.toThrow('supera el capital')
+    await expect(abonar(cobrador, credito, 900_000, 0)).rejects.toThrow('mucho más')
+    await abonar(cobrador, credito, 46_666, 1_000_000)
+    expect(await saldo(credito)).toBe(0)
+  })
+
+  it('un abono reenviado no se duplica y no se usa en préstamos por cuotas', async () => {
+    const credito = await entregar(zona1, { tipo: 'solo_interes', capital: 1_000_000, frecuencia: 'mensual' })
+    const id = await abonar(cobrador, credito, 0, 50_000)
+    await abonar(cobrador, credito, 0, 50_000, id)
+    expect(await situacion(credito)).toMatchObject({ saldo_capital: 950_000 })
+    await expect(abonar(cobrador, credito, 1, 50_000, id)).rejects.toThrow('otros datos')
+    await expect(abonar(cobrador, await entregar(), 0, 1000)).rejects.toThrow('por cuotas')
+    await expect(abonar(otroCobrador, credito, 0, 1000)).rejects.toThrow('No tienes permiso')
+  })
+
+  it('guarda los días de pago acordados y arranca en el siguiente si el primero ya pasó', async () => {
+    const pedir = async (primer: string, dia: number | null, frecuencia = 'quincenal') => {
+      const id = randomUUID()
+      await como(db, cobrador)('select crear_solicitud($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, null, $13, $14, $15, $16, $17)', [
+        id, zona1, { cliente: { cedula: String(siguienteCedula++), nombre: 'Cliente' }, codeudor: { cedula: String(siguienteCedula++), nombre: 'Fiador' } },
+        'cuotas', 500_000, diariaDeMensual(0.2), 60, frecuencia, 'consumo', `${zona1}/${id}/f.png`, 'a'.repeat(64), 'v1', `${zona1}/${id}/c.png`, 'c'.repeat(64), primer, dia, 4])
+      return id
+    }
+    const fechas = Array.from({ length: 70 }, (_, i) => sumarDias(hoy(), i + 1)).filter((f) => ['05', '20'].includes(f.slice(8)))
+    const credito = await aprobarYEntregar(await pedir(fechas[1]!, 5))
+    const { rows } = await db.query('select vence::text from cuotas where credito_id = $1 order by numero', [credito])
+    expect(rows).toEqual(fechas.slice(1, 5).map((vence) => ({ vence })).concat(rows.slice(fechas.slice(1, 5).length) as { vence: string }[]))
+    expect(rows).toHaveLength(4)
+    await expect(pedir(fechas[1]!, 6)).rejects.toThrow('no cae en el día de pago')
+    await expect(pedir(fechas[1]!, null)).rejects.toThrow('no cae en el día de pago')
+    const tarde = await pedir(fechas[0]!, 5)
+    const { rows: f } = await db.query<{ p: string }>(`select (privado.fechas_de(s, $2)).primero::text as p from solicitudes s where id = $1`, [tarde, fechas[0]])
+    expect(f).toEqual([{ p: fechas[1] }])
   })
 })
 
@@ -357,6 +426,33 @@ describe('pagos y cuadre', () => {
     expect(await ingresos()).toEqual(antes)
   })
 
+  it('el resumen por ruta separa lo cobrado en capital e interés, y aparte lo cancelado con renovaciones', async () => {
+    const zona = randomUUID()
+    await db.query(`insert into zonas (id, nombre) values ($1, 'Zona del resumen')`, [zona])
+    const cuotas = await entregar(zona, { capital: 1_000_000, tasa: diariaDeMensual(0.2), frecuencia: 'semanal' })
+    const interes = await entregar(zona, { tipo: 'solo_interes', capital: 2_000_000, tasa: diariaDeMensual(0.1), frecuencia: 'mensual' })
+    await pagar(gerente, cuotas, 300_000)
+    const errado = await pagar(gerente, cuotas, 120_000)
+    await como(db, gerente)(`select anular_pago($1, 'Error al escribir')`, [errado])
+    await abonar(gerente, interes, 200_000, 500_000)
+    const ver = async (quien = gerente, desde = hoy(), hasta = hoy()) =>
+      (await como(db, quien)<Record<string, unknown>>('select * from resumen_rutas($1, $2)', [desde, hasta])).filter((r) => r.zona_id === zona)
+    expect(await ver()).toEqual([expect.objectContaining({ cobrado: 1_000_000, capital: 750_000, interes: 250_000, pagos: 2, prestamos: 2, prestado: 3_000_000, entregado: 3_000_000 })])
+    expect(await ver(admin)).toHaveLength(1)
+    await expect(ver(cobrador)).rejects.toThrow('No tienes permiso')
+
+    // Renueva: el saldo de 900 no es plata que entró.
+    const nuevo = await entregar(zona, { capital: 1_000_000, tasa: 0, renueva: cuotas })
+    expect(await ver()).toEqual([expect.objectContaining({ cobrado: 1_000_000, interes: 250_000, renovado_capital: 750_000, renovado_interes: 150_000, prestamos: 3, entregado: 3_100_000 })])
+    // En los próximos 32 días: las cuotas del préstamo nuevo y el interés del otro sobre el millón y medio que quedó.
+    const futuro = await ver(gerente, sumarDias(hoy(), 1), sumarDias(hoy(), 32))
+    const suma = (k: string) => futuro.reduce((t, f) => t + Number(f[k]), 0)
+    const { rows } = await db.query<{ v: number }>('select sum(valor)::int as v from cuotas where credito_id = $1 and vence <= $2', [nuevo, sumarDias(hoy(), 32)])
+    // El interés de la próxima fecha ya lo adelantó: se espera por el valor que tenía.
+    expect(suma('esperado')).toBe(rows[0]!.v + 200_000)
+    expect(suma('esperado_interes')).toBe(200_000)
+  })
+
   it('la cartera en recuperación queda marcada para totalizarse aparte', async () => {
     const credito = await entregar()
     await como(db, gerente)('select marcar_recuperacion($1, true)', [credito])
@@ -394,7 +490,7 @@ describe('pagos y cuadre', () => {
     // Dos cuotas de $10.000, una de ayer y otra de hoy, menos lo pagado.
     expect(mio.creditos.find((c) => c.id === cuotas)).toMatchObject({ atrasado: 5_000, porCobrar: 15_000, pagadoHoy: 5_000, cuotas: 30, saldo: 295_000 })
     // Dos cortes de siete días.
-    expect(mio.creditos.find((c) => c.id === interes)).toMatchObject({ porCobrar: 7_000, valorCuota: 3_500, termina: null, saldo: 1_007_500 })
+    expect(mio.creditos.find((c) => c.id === interes)).toMatchObject({ porCobrar: 7_000, valorCuota: 3_500, termina: null, saldo: 1_007_000, saldoInteres: 7_000, atrasado: 7_000 })
     expect(mio.zonas).toEqual([expect.objectContaining({ id: zona1 })])
     const otro = await ver(otroCobrador)
     expect(otro.creditos.every((c) => c.zonaId === zona2) && otro.solicitudes.every((s) => s.zonaId === zona2)).toBe(true)

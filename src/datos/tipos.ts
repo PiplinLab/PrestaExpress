@@ -23,6 +23,10 @@ export type Condiciones = {
   plazoDias: number | null
   frecuencia: Frecuencia
   modalidad: Modalidad
+  /** Nulos en lo que se registró antes de tener días de pago. */
+  primerPago: Fecha | null
+  diaPago: number | null
+  numCuotas: number | null
 }
 
 /** Un crédito como lo entrega la función `tablero` de la base, con la deuda de hoy ya calculada. */
@@ -34,7 +38,6 @@ export type Credito = Condiciones & {
   enRecuperacion: boolean
   cliente: Persona
   codeudor: Persona | null
-  tasaEA: number
   termina: Fecha | null
   cuotas: number | null
   total: Pesos | null
@@ -42,8 +45,13 @@ export type Credito = Condiciones & {
   valorCuota: Pesos
   saldo: Pesos
   saldoCapital: Pesos
+  /** En solo interés, lo que debe de interés contando el periodo en curso. */
+  saldoInteres: Pesos
   pagado: Pesos
   atrasado: Pesos
+  proximoPago: Fecha | null
+  cuotasPagas: number
+  ultimoPago: Fecha | null
   diasAtraso: number
   llamar: boolean
   /** Lo atrasado más lo que vence hoy. */

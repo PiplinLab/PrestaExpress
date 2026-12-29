@@ -3,7 +3,7 @@ import { aplicarCobros, ponerAlDia, type Cobro } from './local'
 import type { Credito, Tablero } from './tipos'
 
 const credito = {
-  id: 'c1', frecuencia: 'diario', valorCuota: 10_000, saldo: 200_000, pagado: 100_000, atrasado: 5_000, porCobrar: 15_000, pagadoHoy: 0, visitaHoy: null,
+  id: 'c1', frecuencia: 'diario', proximoPago: '2026-12-24', valorCuota: 10_000, saldo: 200_000, pagado: 100_000, atrasado: 5_000, porCobrar: 15_000, pagadoHoy: 0, visitaHoy: null,
 } as Credito
 const pago: Cobro = { id: 'p1', creditoId: 'c1', nombre: 'Ana', fecha: '2026-12-24', estado: 'espera', tipo: 'pago', valor: 12_000, medio: 'efectivo' }
 

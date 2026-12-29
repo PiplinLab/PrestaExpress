@@ -38,7 +38,7 @@ function Zonas() {
   }
   return (
     <section className="panel p-5">
-      <h2 className="text-lg font-bold">Zonas</h2>
+      <h2 className="text-xl font-bold">Rutas</h2>
       <ul className="mt-3 divide-y divide-linea border-y border-linea">
         {zonas.map((z) => (
           <li key={z.id} className="flex min-h-14 items-center justify-between gap-3 py-1">
@@ -50,8 +50,8 @@ function Zonas() {
         ))}
       </ul>
       <form onSubmit={crear} className="mt-4 flex flex-wrap items-end gap-3">
-        <div className="min-w-52 flex-1 md:max-w-sm"><Campo etiqueta="Zona nueva"><input className="campo" required value={nombre} onChange={(e) => setNombre(e.target.value)} /></Campo></div>
-        <button className="boton-principal" disabled={ocupado || !nombre.trim()}>Agregar zona</button>
+        <div className="min-w-52 flex-1 md:max-w-sm"><Campo etiqueta="Ruta nueva"><input className="campo" required value={nombre} onChange={(e) => setNombre(e.target.value)} /></Campo></div>
+        <button className="boton-principal" disabled={ocupado || !nombre.trim()}>Agregar ruta</button>
       </form>
       {error && <Aviso>{error}</Aviso>}
     </section>
@@ -69,7 +69,7 @@ function Accesos() {
   const [a, setA] = useState(NUEVO)
   const existe = datos?.some((x) => x.correo === a.correo)
   const todas = esOficina(a.rol)
-  const nombres = (ids: string[]) => zonas.filter((z) => ids.includes(z.id)).map((z) => z.nombre).join(', ') || 'sin zonas'
+  const nombres = (ids: string[]) => zonas.filter((z) => ids.includes(z.id)).map((z) => z.nombre).join(', ') || 'sin rutas'
 
   const guardar = (e: FormEvent) => {
     e.preventDefault()
@@ -88,8 +88,8 @@ function Accesos() {
         {datos?.map((x) => (
           <li key={x.id} className="flex min-h-16 flex-wrap items-center justify-between gap-3 py-2">
             <span className={x.activo ? '' : 'text-suave'}>
-              <span className="block font-semibold">{x.nombre}{!x.activo && ', sin acceso'}</span>
-              <span className="text-sm text-suave">{x.correo}, {ROLES[x.rol].toLowerCase()}, {esOficina(x.rol) ? 'todas las zonas' : nombres(x.zonas)}</span>
+              <span className="block font-bold">{x.nombre}{!x.activo && ', sin acceso'}</span>
+              <span className="text-suave">{x.correo}, {ROLES[x.rol].toLowerCase()}, {esOficina(x.rol) ? 'todas las rutas' : nombres(x.zonas)}</span>
             </span>
             <button className="boton-borde" onClick={() => setA(x)}>Cambiar</button>
           </li>
@@ -97,11 +97,11 @@ function Accesos() {
       </ul>
       <form onSubmit={guardar} className="mt-5">
         <h3 className="mb-1 font-bold">{existe ? `Cambiar a ${a.nombre}` : 'Dar acceso'}</h3>
-        {!existe && <p className="mb-3 text-sm text-suave">La cuenta con correo y clave se crea primero en Supabase.</p>}
+        {!existe && <p className="mb-3 text-suave">La cuenta con correo y clave se crea primero en Supabase.</p>}
         <div className="grid gap-3 md:grid-cols-3">
           <Campo etiqueta="Correo"><input type="email" className="campo" required value={a.correo} onChange={(e) => setA({ ...a, correo: e.target.value })} /></Campo>
           <Campo etiqueta="Nombre"><input className="campo" required value={a.nombre} onChange={(e) => setA({ ...a, nombre: e.target.value })} /></Campo>
-          <Campo etiqueta="Rol">
+          <Campo etiqueta="Qué hace">
             <select className="campo" value={a.rol} onChange={(e) => setA({ ...a, rol: e.target.value as Rol })}>
               {Object.entries(ROLES).map(([k, n]) => <option key={k} value={k}>{n}</option>)}
             </select>
@@ -109,7 +109,7 @@ function Accesos() {
         </div>
         {!todas && (
           <fieldset className="mt-3">
-            <legend className="font-medium">Zonas</legend>
+            <legend className="text-lg font-bold">Rutas</legend>
             <div className="flex flex-wrap gap-x-5">
               {zonas.map((z) => (
                 <label key={z.id} className="flex min-h-11 items-center gap-2">

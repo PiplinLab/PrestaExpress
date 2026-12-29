@@ -48,15 +48,15 @@ export function Cuadre() {
 
   return (
     <>
-      <Titulo detalle="Confirma que el dinero llegó y cierra el día de cada zona.">Cuadre</Titulo>
+      <Titulo detalle="Confirma que el dinero llegó y cierra el día de cada ruta.">Cuadre</Titulo>
       {!dia ? <Vacio>No hay días por cerrar.</Vacio> : (
         <div className="grid items-start gap-6 lg:grid-cols-[1fr_2fr]">
           <ul className="panel divide-y divide-linea overflow-hidden">
             {dias.map((d) => (
               <li key={clave(d)}>
                 <button aria-pressed={d === dia} onClick={() => setElegido(clave(d))} className={`block w-full p-4 text-left ${d === dia ? 'bg-marca text-white' : 'hover:bg-fondo'}`}>
-                  <span className="block font-semibold">{nombreZona(d.zona_id)}, {fechaCorta(d.fecha)}</span>
-                  <span className="text-sm opacity-85">{d.sin_validar > 0 ? `${d.sin_validar} sin validar` : 'Todo validado'}</span>
+                  <span className="block font-bold">{nombreZona(d.zona_id)}, {fechaCorta(d.fecha)}</span>
+                  <span className="text-sm opacity-85">{d.sin_validar > 0 ? `Faltan ${d.sin_validar} por dar visto bueno` : 'Listo para cerrar'}</span>
                 </button>
               </li>
             ))}
@@ -66,13 +66,13 @@ export function Cuadre() {
       )}
       {cerrados.length > 0 && (
         <section className="mt-8">
-          <h2 className="mb-3 text-lg font-bold">Últimos cuadres cerrados</h2>
+          <h2 className="mb-3 text-xl font-bold">Últimos cuadres cerrados</h2>
           <ul className="panel divide-y divide-linea">
             {cerrados.map((c) => (
               <li key={clave(c)} className="flex flex-wrap justify-between gap-3 p-4">
                 <span>
-                  <span className="block font-semibold">{nombreZona(c.zona_id)}, {fechaCorta(c.fecha)}</span>
-                  <span className="text-sm text-suave">{pesos(c.recaudo_efectivo)} en efectivo, {pesos(c.recaudo_transferencia)} por transferencia</span>
+                  <span className="block font-bold">{nombreZona(c.zona_id)}, {fechaCorta(c.fecha)}</span>
+                  <span className="text-suave">{pesos(c.recaudo_efectivo)} en efectivo, {pesos(c.recaudo_transferencia)} por transferencia</span>
                 </span>
                 <Descuadre valor={c.descuadre} />
               </li>
@@ -85,7 +85,7 @@ export function Cuadre() {
 }
 
 const Descuadre = ({ valor }: { valor: Pesos }) => (
-  <span className={`font-semibold ${valor === 0 ? 'text-bien' : 'text-mal'}`}>
+  <span className={`font-bold ${valor === 0 ? 'text-bien' : 'text-mal'}`}>
     {valor === 0 ? 'Cuadró' : valor > 0 ? `Sobran ${pesos(valor)}` : `Faltan ${pesos(-valor)}`}
   </span>
 )
@@ -114,11 +114,11 @@ function DiaAbierto({ dia, zona }: { dia: Dia; zona: string }) {
   const faltan = pagos?.filter((p) => !p.pago_validaciones) ?? []
   return (
     <section className="panel p-5">
-      <h2 className="text-lg font-bold">{zona}, {fechaCorta(dia.fecha)}</h2>
+      <h2 className="text-xl font-bold">{zona}, {fechaCorta(dia.fecha)}</h2>
       <dl className="mt-3 grid grid-cols-2 gap-4 md:grid-cols-3">
-        <Dato nombre="Recaudo en efectivo">{pesos(dia.efectivo)}</Dato>
+        <Dato nombre="Cobrado en efectivo">{pesos(dia.efectivo)}</Dato>
         <Dato nombre="Por transferencia">{pesos(dia.transferencia)}</Dato>
-        <Dato nombre="Entregado en créditos">{pesos(dia.entregado)}</Dato>
+        <Dato nombre="Entregado en préstamos">{pesos(dia.entregado)}</Dato>
       </dl>
 
       {falla && <Aviso>{falla}</Aviso>}
@@ -127,20 +127,20 @@ function DiaAbierto({ dia, zona }: { dia: Dia; zona: string }) {
         <>
           <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
             <h3 className="font-bold">Pagos recibidos</h3>
-            {faltan.length > 1 && <button className="boton-borde" disabled={ocupado} onClick={() => hacer(() => validarPagos(faltan.map((p) => p.id)))}>Validar los {faltan.length}</button>}
+            {faltan.length > 1 && <button className="boton-borde" disabled={ocupado} onClick={() => hacer(() => validarPagos(faltan.map((p) => p.id)))}>Dar visto bueno a los {faltan.length}</button>}
           </div>
           <ul className="mt-2 divide-y divide-linea border-y border-linea">
             {pagos.map((p) => (
               <li key={p.id} className="flex min-h-14 flex-wrap items-center justify-between gap-3 py-2">
                 <span>
-                  <span className="block font-semibold">{p.creditos.persona.nombre}</span>
-                  <span className="text-sm text-suave">Código {p.creditos.codigo}, {p.medio}{p.fecha !== dia.fecha && `, pagó el ${fechaCorta(p.fecha)}`}</span>
+                  <span className="block font-bold">{p.creditos.persona.nombre}</span>
+                  <span className="text-suave">Código {p.creditos.codigo}, {p.medio}{p.fecha !== dia.fecha && `, pagó el ${fechaCorta(p.fecha)}`}</span>
                 </span>
                 <span className="flex items-center gap-3">
                   <strong>{pesos(p.valor)}</strong>
                   {p.pago_validaciones
-                    ? <span className="flex min-w-24 items-center justify-end gap-1 text-bien"><Check size={18} aria-hidden /> Validado</span>
-                    : <button className="boton-borde" disabled={ocupado} onClick={() => hacer(() => validarPagos([p.id]))}>Validar</button>}
+                    ? <span className="flex min-w-24 items-center justify-end gap-1 text-bien"><Check size={18} aria-hidden /> Listo</span>
+                    : <button className="boton-borde" disabled={ocupado} onClick={() => hacer(() => validarPagos([p.id]))}>Visto bueno</button>}
                 </span>
               </li>
             ))}
@@ -156,13 +156,13 @@ function DiaAbierto({ dia, zona }: { dia: Dia; zona: string }) {
           <CampoPesos etiqueta="Vales" valor={d.vales} alCambiar={(vales) => setD({ ...d, vales })} />
         </div>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <p>Con los créditos entregados: <Descuadre valor={descuadre} /></p>
+          <p>Con los préstamos entregados: <Descuadre valor={descuadre} /></p>
           <span className="flex gap-2">
             <button className="boton-principal" disabled={ocupado || !pagos || faltan.length > 0}>{seguro ? 'Sí, cerrar definitivamente' : 'Cerrar el día'}</button>
             {seguro && <button type="button" className="boton-borde" onClick={() => setSeguro(false)}>Todavía no</button>}
           </span>
         </div>
-        <p className="mt-2 text-sm text-suave">{faltan.length > 0 ? 'Valida todos los pagos para poder cerrar.' : 'Un día cerrado no se vuelve a abrir.'}</p>
+        <p className="mt-2 text-suave">{faltan.length > 0 ? 'Da visto bueno a todos los pagos para poder cerrar.' : 'Un día cerrado no se vuelve a abrir.'}</p>
         {error && <Aviso>{error}</Aviso>}
       </form>
     </section>

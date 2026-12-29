@@ -5,15 +5,12 @@ import { useAlmacen } from '../datos/almacen'
 import { aprobarSolicitud, enlacesDeFirmas, entregarCredito, rechazarSolicitud } from '../datos/operaciones'
 import { useUsuario } from '../datos/sesion'
 import { textoDe } from '../datos/supabase'
-import type { DatosPersona, Solicitud } from '../datos/tipos'
-import { calcular, FRECUENCIAS } from '../dominio/credito'
+import type { Solicitud } from '../datos/tipos'
 import { pesos } from '../dominio/dinero'
 import { fechaCorta } from '../dominio/fechas'
-import { CORTO, LARGO, type CampoFormato } from '../dominio/formato'
 import { esOficina } from '../dominio/roles'
-import { MODALIDADES } from '../dominio/modalidades'
+import { EnPalabras, Papel } from '../ui/Papel'
 import { Aviso, ConMotivo, Dato, Titulo, Vacio } from '../ui/piezas'
-import { porcentaje } from '../ui/porcentaje'
 import { useAccion } from '../ui/useAccion'
 
 const GRUPOS = [
@@ -22,19 +19,17 @@ const GRUPOS = [
   { titulo: 'Últimas resueltas', estados: ['rechazada', 'entregada'] },
 ]
 
-export const TIPOS = { cuotas: 'Cuotas de capital e interés', solo_interes: 'Solo interés', acuerdo: 'Acuerdo de pago' }
-
 export function Solicitudes() {
   const { solicitudes } = useAlmacen()
   return (
     <>
-      <Titulo accion={<Link to="/solicitud" className="boton-principal"><FilePlus2 size={18} aria-hidden /> Nueva solicitud</Link>}>Solicitudes</Titulo>
+      <Titulo accion={<Link to="/solicitud" className="boton-principal"><FilePlus2 size={18} aria-hidden /> Préstamo nuevo</Link>}>Solicitudes</Titulo>
       {solicitudes.length === 0 && <Vacio>Todavía no hay solicitudes.</Vacio>}
       {GRUPOS.map(({ titulo, estados }) => {
         const suyas = solicitudes.filter((s) => estados.includes(s.estado))
         return suyas.length > 0 && (
           <section key={titulo} className="mb-8">
-            <h2 className="mb-3 text-lg font-bold">{titulo}</h2>
+            <h2 className="mb-3 text-xl font-bold">{titulo}</h2>
             <ul className="space-y-3">{suyas.map((s) => <Tarjeta key={s.id} solicitud={s} />)}</ul>
           </section>
         )
@@ -48,7 +43,7 @@ function Tarjeta({ solicitud: s }: { solicitud: Solicitud }) {
   const { rol } = useUsuario()
   const { ocupado, error, hacer } = useAccion()
   const [confirmar, setConfirmar] = useState(false)
-  const calculo = calcular(s)
+  const ruta = zonas.find((z) => z.id === s.zonaId)?.nombre ?? ''
   const anterior = s.renuevaId ? fichas.find((f) => f.id === s.renuevaId) : undefined
   const abierta = s.estado === 'pendiente' || s.estado === 'aprobada'
   const recibe = s.capital - (anterior?.saldo ?? 0)
@@ -58,39 +53,37 @@ function Tarjeta({ solicitud: s }: { solicitud: Solicitud }) {
     <li className="panel p-4 md:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-lg font-semibold">{s.nombre}</h3>
-          <p className="text-suave">C.C. {s.cedula}, {zonas.find((z) => z.id === s.zonaId)?.nombre}, {fechaCorta(s.fecha)}</p>
+          <h3 className="text-xl font-extrabold">{s.nombre}</h3>
+          <p className="text-suave">C.C. {s.cedula}, {ruta}, {fechaCorta(s.fecha)}</p>
         </div>
         <p className="text-right">
-          <span className="block text-2xl font-bold">{pesos(s.capital)}</span>
-          <span className="text-suave">{s.tipo === 'acuerdo' ? 'Acuerdo de pago' : s.renuevaId ? 'Renovación' : 'Crédito nuevo'}</span>
+          <span className="block text-3xl font-extrabold">{pesos(s.capital)}</span>
+          <span className="text-suave">{s.tipo === 'acuerdo' ? 'Acuerdo de pago' : s.renuevaId ? 'Renovación' : 'Préstamo nuevo'}</span>
         </p>
       </div>
-      {s.estado === 'rechazada' && <p className="mt-2 font-medium text-mal">Rechazada: {s.motivoRechazo}</p>}
-      {s.estado === 'entregada' && <p className="mt-2 font-medium text-bien">Entregada</p>}
+      {s.estado === 'rechazada' && <p className="mt-2 font-bold text-mal">Rechazada: {s.motivoRechazo}</p>}
+      {s.estado === 'entregada' && <p className="mt-2 font-bold text-bien">Entregada</p>}
 
       {abierta && (
         <>
+          <div className="mt-3 rounded-md bg-fondo p-4 text-lg"><EnPalabras {...s} /></div>
           <dl className="mt-4 grid grid-cols-2 gap-4 md:grid-cols-4">
-            <Dato nombre={s.tipo === 'solo_interes' ? 'Interés de cada pago' : 'Cuota'}>{pesos(calculo.cuota)} {FRECUENCIAS[s.frecuencia].nombre.toLowerCase()}</Dato>
-            <Dato nombre="Tipo y plazo">{TIPOS[s.tipo]}{s.plazoDias && `, ${s.plazoDias} días`}</Dato>
-            <Dato nombre="Tasa efectiva anual">{porcentaje(calculo.tasaEA)}<span className="block text-sm font-normal text-suave">{MODALIDADES[s.modalidad]}</span></Dato>
-            <Dato nombre="Codeudor">{s.codeudor ?? 'Sin codeudor'}</Dato>
-            {anterior && <Dato nombre="Saldo anterior">{pesos(anterior.saldo)}</Dato>}
-            {anterior && s.tipo !== 'acuerdo' && <Dato nombre="Valor que se entrega">{pesos(Math.max(0, recibe))}</Dato>}
+            <Dato nombre="Fiador">{s.codeudor ?? 'Sin fiador'}</Dato>
+            {anterior && <Dato nombre="Debía del anterior">{pesos(anterior.saldo)}</Dato>}
+            {anterior && s.tipo !== 'acuerdo' && <Dato nombre="Se le entregan">{pesos(Math.max(0, recibe))}</Dato>}
           </dl>
           {s.otrasDeudas.map((d) => (
             <Aviso key={`${d.codigo}-${d.delCliente}`}>
-              {d.delCliente ? 'El cliente' : 'El codeudor'} ya debe {pesos(d.saldo)} en el crédito {d.codigo}{d.otraZona && ', de otra ruta'}.
+              {d.delCliente ? 'El cliente' : 'El fiador'} ya debe {pesos(d.saldo)} del préstamo {d.codigo}{d.otraZona && ', de otra ruta'}.
             </Aviso>
           ))}
-          <Papel solicitud={s} verFirmas={esOficina(rol)} />
+          <HojaFirmada solicitud={s} ruta={ruta} verFirmas={esOficina(rol)} />
           {error && <Aviso>{error}</Aviso>}
 
           <div className="mt-4 flex flex-wrap gap-2">
             {s.estado === 'pendiente' && rol === 'gerencia' && (s.codeudor
               ? <button className="boton-principal" disabled={ocupado} onClick={() => aprobar('')}>Aprobar</button>
-              : <ConMotivo boton="Aprobar sin codeudor" confirmar="Aprobar" ocupado={ocupado} alConfirmar={aprobar} />)}
+              : <ConMotivo boton="Aprobar sin fiador" confirmar="Aprobar" ocupado={ocupado} alConfirmar={aprobar} />)}
             {s.estado === 'aprobada' && esOficina(rol) && (confirmar ? (
               <>
                 <button className="boton-principal" disabled={ocupado} onClick={() => hacer(() => entregarCredito(s.id))}>
@@ -109,48 +102,22 @@ function Tarjeta({ solicitud: s }: { solicitud: Solicitud }) {
   )
 }
 
-/** Lo que la persona llenó y firmó, tal como quedó guardado. */
-function Papel({ solicitud: s, verFirmas }: { solicitud: Solicitud; verFirmas: boolean }) {
+/** La hoja que la persona llenó y firmó, tal como quedó guardada. */
+function HojaFirmada({ solicitud: s, ruta, verFirmas }: { solicitud: Solicitud; ruta: string; verFirmas: boolean }) {
+  const [abierta, setAbierta] = useState(false)
   const [firmas, setFirmas] = useState<string[] | null>(null)
   const [falla, setFalla] = useState('')
-  const formato = s.renuevaId ? CORTO : LARGO
 
   const traer = () => {
+    setAbierta(true)
     if (!verFirmas || firmas) return
     enlacesDeFirmas([s.firma, s.firmaCodeudor].filter((r) => r !== null)).then((urls) => setFirmas(urls.filter((u) => u !== null)), (e) => setFalla(textoDe(e)))
   }
   return (
     <details className="mt-4 border-t border-linea pt-3" onToggle={(e) => e.currentTarget.open && traer()}>
-      <summary className="min-h-9 cursor-pointer font-semibold">Ver la solicitud completa</summary>
-      <Llenado titulo="Solicitante" campos={formato.deudor} datos={s.datos.cliente} />
-      <Llenado titulo="Codeudor" campos={formato.codeudor} datos={s.datos.codeudor} />
+      <summary className="min-h-10 text-lg font-bold">Ver la hoja completa</summary>
       {falla && <Aviso>{falla}</Aviso>}
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
-        {firmas?.map((url, i) => (
-          <figure key={url}>
-            <figcaption className="text-sm text-suave">{i === 0 ? 'Firma del solicitante' : 'Firma del codeudor'}</figcaption>
-            <img src={url} alt="" className="h-32 w-full border-b border-tinta object-contain" />
-          </figure>
-        ))}
-      </div>
+      {abierta && <Papel hoja={{ ...s, ruta, firmas: firmas ?? [] }} />}
     </details>
-  )
-}
-
-function Llenado({ titulo, campos, datos }: { titulo: string; campos: CampoFormato[]; datos?: DatosPersona }) {
-  if (!datos) return null
-  let grupo = ''
-  return (
-    <>
-      <h4 className="mt-3 mb-2 font-bold">{titulo}</h4>
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        {campos.map((c) => {
-          // "Dir." y "Tel." van después del nombre de la referencia a la que pertenecen.
-          if (c.clave.endsWith('_nombre')) grupo = c.etiqueta
-          const nombre = /_(direccion|telefono)$/.test(c.clave) && c.etiqueta.endsWith('.') ? `${grupo}, ${c.etiqueta.toLowerCase()}` : c.etiqueta
-          return datos[c.clave] && <Dato key={c.clave} nombre={nombre}>{datos[c.clave]}</Dato>
-        })}
-      </dl>
-    </>
   )
 }

@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { salir, useSesion } from '../datos/sesion'
 import { pedir, supabase, textoDe } from '../datos/supabase'
+import { Logo } from '../ui/Logo'
 import { Aviso, Campo, Cargando, ErrorDeCarga } from '../ui/piezas'
 
 /** Lo que se ve mientras la persona no ha terminado de entrar. */
@@ -13,15 +14,15 @@ export function Entrar() {
     return estado.factor
       ? <Hoja titulo="Código de seguridad" volver><Codigo factor={estado.factor} /></Hoja>
       : <Hoja titulo="Protege tu cuenta" volver><Configurar /></Hoja>
-  return <Hoja titulo="Todavía no tienes acceso" volver><p>Pídele a gerencia que active tu usuario y tu zona.</p><button className="boton-principal mt-4" onClick={revisar}>Ya me lo activaron</button></Hoja>
+  return <Hoja titulo="Todavía no tienes acceso" volver><p>Pídele a gerencia que active tu usuario y tu ruta.</p><button className="boton-principal mt-4" onClick={revisar}>Ya me lo activaron</button></Hoja>
 }
 
 function Hoja({ titulo, volver, children }: { titulo: string; volver?: boolean; children: ReactNode }) {
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col justify-center p-4">
-      <p className="mb-5 text-3xl font-bold tracking-tight">Presta<span className="text-marca-2">Express</span></p>
+      <Logo className="mb-6 self-start text-5xl" />
       <section className="panel p-6">
-        <h1 className="mb-4 text-xl font-bold">{titulo}</h1>
+        <h1 className="mb-4 text-2xl font-extrabold">{titulo}</h1>
         {children}
       </section>
       {volver && <button className="boton mt-3 self-start" onClick={() => void salir()}>Entrar con otra cuenta</button>}
@@ -65,7 +66,7 @@ function Clave() {
       <Campo etiqueta="Clave"><input name="clave" type="password" autoComplete="current-password" required className="campo" /></Campo>
       {error && <Aviso>{error}</Aviso>}
       <button className="boton-principal w-full" disabled={ocupado}>{ocupado ? 'Entrando' : 'Entrar'}</button>
-      <p className="text-sm text-suave">Si olvidaste la clave, pídele a gerencia que la cambie.</p>
+      <p className="text-suave">Si olvidaste la clave, pídele a gerencia que la cambie.</p>
     </form>
   )
 }
@@ -122,9 +123,9 @@ function Configurar() {
     <>
       <p>Abre la aplicación, agrega una cuenta y escanea este cuadro.</p>
       <img src={factor.qr} alt="Código QR para la aplicación de códigos" className="mx-auto my-4 size-52 bg-white" />
-      <details className="mb-4 text-sm text-suave">
+      <details className="mb-4 text-suave">
         <summary className="min-h-8 cursor-pointer">No puedo escanear</summary>
-        Escribe esta clave en la aplicación: <code className="font-semibold break-all text-tinta">{factor.secreto}</code>
+        Escribe esta clave en la aplicación: <code className="font-bold break-all text-tinta">{factor.secreto}</code>
       </details>
       <Codigo factor={factor.id} />
     </>

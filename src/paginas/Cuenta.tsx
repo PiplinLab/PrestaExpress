@@ -39,7 +39,7 @@ export function Cuenta() {
           <input type="password" className="campo" autoComplete="new-password" required minLength={MINIMO} value={clave} onChange={(e) => { setClave(e.target.value); setEstado('') }} />
         </Campo>
         {error && <Aviso>{error}</Aviso>}
-        {estado === 'lista' && <p role="status" className="font-medium text-bien">Clave cambiada.</p>}
+        {estado === 'lista' && <p role="status" className="font-bold text-bien">Clave cambiada.</p>}
         <button className="boton-principal" disabled={estado === 'guardando'}>Guardar</button>
       </form>
     </>

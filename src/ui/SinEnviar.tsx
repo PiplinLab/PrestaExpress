@@ -28,10 +28,10 @@ export function SinEnviar({ avisar }: { avisar: boolean }) {
     <div className="no-imprimir">
       {avisar && cobros.length > 0 && <Aviso>Todavía hay cobros sin enviar. Conéctate a internet y envíalos antes de salir.</Aviso>}
       {((sinRed && enCalle) || esperan.length > 0) && (
-        <section role="status" className="mb-5 flex flex-wrap items-center gap-3 rounded-xl bg-ojo-fondo p-4 text-ojo">
+        <section role="status" className="mb-5 flex flex-wrap items-center gap-3 rounded-md bg-ojo-fondo p-4 text-ojo">
           {sinRed ? <WifiOff aria-hidden /> : <CloudUpload aria-hidden />}
           <div className="min-w-52 flex-1">
-            <p className="font-semibold">
+            <p className="font-bold">
               {sinRed ? 'Sin internet. ' : ''}
               {esperan.length > 0 ? `${esperan.length} ${esperan.length === 1 ? 'cobro guardado' : 'cobros guardados'} en la tablet, por enviar` : 'Puedes seguir cobrando.'}
             </p>
@@ -47,8 +47,8 @@ export function SinEnviar({ avisar }: { avisar: boolean }) {
         </section>
       )}
       {rechazados.length > 0 && (
-        <section role="alert" className="mb-5 rounded-xl bg-mal-fondo p-4 text-mal">
-          <p className="font-semibold">Estos cobros no entraron. Avisa a administración.</p>
+        <section role="alert" className="mb-5 rounded-md bg-mal-fondo p-4 text-mal">
+          <p className="font-bold">Estos cobros no entraron. Avisa a administración.</p>
           <ul className="mt-2 divide-y divide-mal/20">
             {rechazados.map((c) => <Rechazado key={c.id} cobro={c} reintentar={() => reintentar(c.id)} descartar={() => descartar(c.id)} />)}
           </ul>

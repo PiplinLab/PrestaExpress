@@ -12,7 +12,9 @@ const ejecutar = async (funcion: string, datos: Record<string, unknown>) => {
 
 /** Un pago o una visita de la ruta. Las pantallas lo hacen con `cobrar`, del almacén, que lo guarda si no hay señal. */
 export const enviarCobro = (c: Cobro) =>
-  c.tipo === 'pago'
+  c.tipo === 'pago' && c.aCapital !== undefined
+    ? ejecutar('registrar_abono', { p_id: c.id, p_credito: c.creditoId, p_interes: c.valor - c.aCapital, p_capital: c.aCapital, p_fecha: c.fecha, p_medio: c.medio })
+    : c.tipo === 'pago'
     ? ejecutar('registrar_pago', { p_id: c.id, p_credito: c.creditoId, p_valor: c.valor, p_fecha: c.fecha, p_medio: c.medio })
     : ejecutar('registrar_visita', { p_id: c.id, p_credito: c.creditoId, p_fecha: c.fecha, p_resultado: c.resultado })
 
@@ -74,8 +76,29 @@ export async function crearSolicitud(s: SolicitudNueva) {
     p_modalidad: s.modalidad, p_firma_ruta: firma.ruta, p_firma_sha256: firma.sha256,
     p_version_autorizacion: VERSION_AUTORIZACION, p_renueva: s.renuevaId || null,
     p_firma_codeudor_ruta: firmaCodeudor?.ruta ?? null, p_firma_codeudor_sha256: firmaCodeudor?.sha256 ?? null,
+    p_primer_pago: s.primerPago, p_dia_pago: s.diaPago, p_num_cuotas: s.numCuotas,
   })
 }
+
+/** Lo que esa cédula llenó la última vez, como cliente o como fiador. Solo ve las rutas de quien pregunta. */
+export async function datosDeCedula(cedula: string): Promise<DatosPersona | null> {
+  const buscar = (quien: 'cliente' | 'codeudor') =>
+    pedir(supabase.from('solicitudes').select('datos, creada_en').eq(`datos->${quien}->>cedula`, cedula).order('creada_en', { ascending: false }).limit(1)
+      .returns<{ datos: Record<string, DatosPersona>; creada_en: string }[]>()).then(([s]) => (s ? { datos: s.datos[quien]!, en: s.creada_en } : null))
+  const halladas = (await Promise.all([buscar('cliente'), buscar('codeudor')])).filter((x) => x !== null)
+  return halladas.sort((a, b) => b.en.localeCompare(a.en))[0]?.datos ?? null
+}
+
+export type ResumenDia = {
+  zona_id: string; fecha: Fecha
+  cobrado: Pesos; capital: Pesos; interes: Pesos; pagos: number
+  renovado_capital: Pesos; renovado_interes: Pesos
+  prestamos: number; prestado: Pesos; entregado: Pesos
+  esperado: Pesos; esperado_interes: Pesos
+}
+/** Lo cobrado por ruta y día, separado en capital e interés. Solo oficina. */
+export const traerResumen = (desde: Fecha, hasta: Fecha) =>
+  pedir(supabase.rpc('resumen_rutas', { p_desde: desde, p_hasta: hasta }).returns<ResumenDia[]>() as PromiseLike<{ data: ResumenDia[] | null; error: null }>)
 
 /** Enlaces de un minuto a archivos privados. Solo gerencia y administración los pueden pedir. */
 export const enlacesDeFirmas = async (rutas: string[]) =>

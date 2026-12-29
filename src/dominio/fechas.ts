@@ -16,5 +16,13 @@ export const sumarDias = (f: Fecha, dias: number): Fecha =>
 
 export const diasEntre = (desde: Fecha, hasta: Fecha): number => Math.round((aMs(hasta) - aMs(desde)) / MS_DIA)
 
+const conDia = new Intl.DateTimeFormat('es-CO', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
+const mesYAnio = new Intl.DateTimeFormat('es-CO', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+/** "sáb, 2 de ene" */
+export const fechaConDia = (f: Fecha) => conDia.format(aMs(f))
+/** "diciembre de 2026" */
+export const nombreDelMes = (f: Fecha) => mesYAnio.format(aMs(f))
+export const diaDeLaSemana = (f: Fecha) => new Date(aMs(f)).getUTCDay()
+
 export const fechaCorta = (f: Fecha) => corta.format(aMs(f))
 export const fechaLarga = (f: Fecha) => larga.format(aMs(f))

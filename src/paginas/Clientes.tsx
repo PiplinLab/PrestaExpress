@@ -26,7 +26,7 @@ export function Clientes() {
           const c = suyos[0]!.cliente
           return (
             <li key={c.id} className="panel p-4">
-              <p className="text-lg font-semibold">{c.nombre}</p>
+              <p className="text-lg font-bold">{c.nombre}</p>
               <p className="text-suave">C.C. {c.cedula}</p>
               <p className="mt-2">{[c.ocupacion, suyos[0]!.zona.nombre].filter(Boolean).join(', ')}</p>
               <p>{[c.direccion, c.telefono].filter(Boolean).join(', ')}</p>

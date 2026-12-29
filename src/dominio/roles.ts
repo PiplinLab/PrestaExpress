@@ -2,7 +2,7 @@ import type { Rol } from '../datos/tipos'
 
 export const ROLES: Record<Rol, string> = {
   gerencia: 'Gerencia',
-  administracion: 'Administración',
+  administracion: 'Oficina',
   supervisor: 'Supervisor',
   cobrador: 'Cobrador',
 }

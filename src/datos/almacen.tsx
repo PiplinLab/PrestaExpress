@@ -127,7 +127,7 @@ export function ProveedorAlmacen({ children }: { children: ReactNode }) {
   return (
     <Contexto value={valor}>
       {falla && !(sinRed && enCalle) && (
-        <p role="alert" className="no-imprimir bg-mal-fondo px-4 py-2 text-center font-medium text-mal">
+        <p role="alert" className="no-imprimir bg-mal-fondo px-4 py-2 text-center font-bold text-mal">
           {falla.message} Lo que ves puede no estar al día. <button className="underline" onClick={recargar}>Actualizar</button>
         </p>
       )}

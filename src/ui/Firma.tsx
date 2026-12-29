@@ -38,7 +38,7 @@ export function Firma({ nombre, alCambiar }: { nombre: string; alCambiar: (png: 
       g.scale(escala, escala)
       g.lineWidth = 2.5
       g.lineCap = g.lineJoin = 'round'
-      g.strokeStyle = '#10272d'
+      g.strokeStyle = '#14161a'
     })
     observador.observe(c)
     return () => observador.disconnect()
@@ -71,7 +71,7 @@ export function Firma({ nombre, alCambiar }: { nombre: string; alCambiar: (png: 
         <canvas
           ref={lienzo}
           aria-label={nombre}
-          className="h-52 w-full touch-none rounded-lg border-2 border-dashed border-[#9db0b4] bg-white"
+          className="h-52 w-full touch-none rounded-md border-2 border-dashed border-[#747b85] bg-white"
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId)
             ultimo.current = punto(e)
@@ -82,7 +82,7 @@ export function Firma({ nombre, alCambiar }: { nombre: string; alCambiar: (png: 
           onPointerCancel={terminar}
         />
         <div aria-hidden className="pointer-events-none absolute inset-x-8 bottom-10 border-b border-linea" />
-        {!firmado && <p className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-sm text-suave">Firma aquí</p>}
+        {!firmado && <p className="pointer-events-none absolute inset-x-0 bottom-3 text-center text-suave">Firma aquí</p>}
       </div>
       <button type="button" className="boton-borde mt-3" onClick={borrar} disabled={!firmado}>
         <Eraser size={18} aria-hidden /> Borrar firma
